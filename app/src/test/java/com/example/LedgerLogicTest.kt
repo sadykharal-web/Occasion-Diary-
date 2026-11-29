@@ -1100,5 +1100,90 @@ class LedgerLogicTest {
         assertTrue(com.example.world.filterSavedWorldItems(items, "raizan.gamer.free").isEmpty())
         assertTrue(com.example.world.filterSavedWorldItems(items, "missing").isEmpty())
     }
+
+    @Test
+    fun `WorldOfflineStorage extracts linked HTML CSS JS game assets and resolves local bundle files`() {
+        val baseUrl = "https://raizan.gamer.free/games/snake/index.html"
+        val html = """
+            <html>
+              <head>
+                <link rel="stylesheet" href="css/style.css?v=2">
+                <script src="js/game.js"></script>
+              </head>
+              <body>
+                <img src="images/logo.png">
+                <iframe src="sub/frame.html"></iframe>
+              </body>
+            </html>
+        """.trimIndent()
+        val htmlAssets = com.example.world.WorldOfflineStorage.extractHtmlAssetUrls(html, baseUrl)
+        assertTrue(htmlAssets.contains("https://raizan.gamer.free/games/snake/css/style.css?v=2"))
+        assertTrue(htmlAssets.contains("https://raizan.gamer.free/games/snake/js/game.js"))
+        assertTrue(htmlAssets.contains("https://raizan.gamer.free/games/snake/images/logo.png"))
+        assertTrue(htmlAssets.contains("https://raizan.gamer.free/games/snake/sub/frame.html"))
+
+        val css = """
+            @import "fonts.css";
+            body { background: url('../bg/tile.webp'); }
+        """.trimIndent()
+        val cssAssets = com.example.world.WorldOfflineStorage.extractCssAssetUrls(
+            css,
+            "https://raizan.gamer.free/games/snake/css/style.css"
+        )
+        assertTrue(cssAssets.contains("https://raizan.gamer.free/games/snake/css/fonts.css"))
+        assertTrue(cssAssets.contains("https://raizan.gamer.free/games/snake/bg/tile.webp"))
+
+        val js = """
+            fetch("levels/level1.json");
+            const sfx = new Audio("audio/jump.mp3");
+        """.trimIndent()
+        val jsAssets = com.example.world.WorldOfflineStorage.extractScriptAssetUrls(
+            js,
+            "https://raizan.gamer.free/games/snake/js/game.js",
+            baseUrl
+        )
+        assertTrue(jsAssets.contains("https://raizan.gamer.free/games/snake/levels/level1.json"))
+        assertTrue(jsAssets.contains("https://raizan.gamer.free/games/snake/audio/jump.mp3"))
+
+        assertEquals(
+            "application/javascript",
+            com.example.world.WorldOfflineStorage.mimeTypeForUrlOrHeader("game.js?v=1", "text/plain")
+        )
+        assertEquals(
+            "text/css",
+            com.example.world.WorldOfflineStorage.mimeTypeForUrlOrHeader("style.css", null)
+        )
+        assertTrue(com.example.world.WorldOfflineStorage.isTextMimeType("application/javascript"))
+        assertFalse(com.example.world.WorldOfflineStorage.isTextMimeType("image/png"))
+
+        val tempDir = java.nio.file.Files.createTempDirectory("bundle_test").toFile()
+        try {
+            val assetsDir = java.io.File(tempDir, "assets").apply { mkdirs() }
+            java.io.File(tempDir, "entry.html").writeText("<html></html>")
+            java.io.File(assetsDir, "abc.js").writeText("console.log('ok');")
+
+            val lookup = com.example.world.OfflineBundleLookup(
+                bundleDir = tempDir,
+                entryUrl = baseUrl,
+                exactMap = mapOf(
+                    "https://raizan.gamer.free/games/snake/js/game.js?v=1" to
+                        com.example.world.LocalBundleAsset("assets/abc.js", "application/javascript")
+                ),
+                noQueryMap = mapOf(
+                    "https://raizan.gamer.free/games/snake/js/game.js" to
+                        com.example.world.LocalBundleAsset("assets/abc.js", "application/javascript")
+                )
+            )
+            val resolvedNoQuery = lookup.resolveAsset(
+                "https://raizan.gamer.free/games/snake/js/game.js?v=999",
+                isMainFrame = false
+            )
+            assertEquals("assets/abc.js", resolvedNoQuery?.second?.relativePath)
+            val resolvedEntry = lookup.resolveAsset(baseUrl, isMainFrame = true)
+            assertEquals("entry.html", resolvedEntry?.second?.relativePath)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }
 

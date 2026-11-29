@@ -9,10 +9,11 @@ data class SavedWorldItem(
     val sourceUrl: String,
     val fileName: String,
     val savedAtMillis: Long,
-    val sizeBytes: Long
+    val sizeBytes: Long,
+    val isBundle: Boolean = false
 ) {
     val isWebArchive: Boolean
-        get() = fileName.endsWith(".mht", ignoreCase = true) || fileName.endsWith(".mhtml", ignoreCase = true)
+        get() = !isBundle && (fileName.endsWith(".mht", ignoreCase = true) || fileName.endsWith(".mhtml", ignoreCase = true))
 
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
@@ -21,6 +22,7 @@ data class SavedWorldItem(
         put("fileName", fileName)
         put("savedAtMillis", savedAtMillis)
         put("sizeBytes", sizeBytes)
+        put("isBundle", isBundle)
     }
 
     companion object {
@@ -37,7 +39,8 @@ data class SavedWorldItem(
                 sourceUrl = obj.optString("sourceUrl"),
                 fileName = fileName,
                 savedAtMillis = obj.optLong("savedAtMillis", 0L),
-                sizeBytes = obj.optLong("sizeBytes", 0L).coerceAtLeast(0L)
+                sizeBytes = obj.optLong("sizeBytes", 0L).coerceAtLeast(0L),
+                isBundle = obj.optBoolean("isBundle", false)
             )
         }
 

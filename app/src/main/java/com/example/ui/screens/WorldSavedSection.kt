@@ -10,6 +10,7 @@ import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -75,10 +76,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.world.OfflineBundleLookup
 import com.example.world.SavedWorldItem
 import com.example.world.WorldOfflineStorage
 import com.example.world.filterSavedWorldItems
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
 
 @Composable
 fun WorldSavedLibraryView(
@@ -319,6 +323,7 @@ fun OfflineWorldViewer(
 ) {
     val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var bundleLookup by remember(item.id) { mutableStateOf<OfflineBundleLookup?>(null) }
     var htmlPayload by remember(item.id) { mutableStateOf<String?>(null) }
     var archiveFile by remember(item.id) { mutableStateOf<File?>(null) }
     var loadReady by remember(item.id) { mutableStateOf(false) }
@@ -328,12 +333,19 @@ fun OfflineWorldViewer(
     LaunchedEffect(item.id) {
         loadReady = false
         rendererFailed = false
-        if (item.isWebArchive) {
-            archiveFile = WorldOfflineStorage.resolveLocalArchiveFile(context, item)
-            htmlPayload = null
-        } else {
-            htmlPayload = WorldOfflineStorage.readSavedHtml(context, item)
-            archiveFile = null
+        bundleLookup = null
+        htmlPayload = null
+        archiveFile = null
+        when {
+            item.isBundle -> {
+                bundleLookup = WorldOfflineStorage.loadBundleLookup(context, item)
+            }
+            item.isWebArchive -> {
+                archiveFile = WorldOfflineStorage.resolveLocalArchiveFile(context, item)
+            }
+            else -> {
+                htmlPayload = WorldOfflineStorage.readSavedHtml(context, item)
+            }
         }
         loadReady = true
     }
@@ -425,7 +437,7 @@ fun OfflineWorldViewer(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
-            } else if (rendererFailed || (htmlPayload == null && archiveFile == null)) {
+            } else if (rendererFailed || (bundleLookup == null && htmlPayload == null && archiveFile == null)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -451,6 +463,7 @@ fun OfflineWorldViewer(
                 }
             } else {
                 val contentKey = "${item.id}_$reloadNonce"
+                val activeBundle = bundleLookup
                 androidx.compose.runtime.key(contentKey) {
                     val allowedDir = remember(context) {
                         File(context.applicationContext.filesDir, "world_offline").canonicalPath
@@ -480,23 +493,80 @@ fun OfflineWorldViewer(
                                 settings.apply {
                                     javaScriptEnabled = true
                                     domStorageEnabled = true
+                                    databaseEnabled = true
+                                    mediaPlaybackRequiresUserGesture = false
+                                    loadWithOverviewMode = true
+                                    useWideViewPort = true
                                     allowFileAccess = item.isWebArchive
                                     allowContentAccess = false
                                     builtInZoomControls = true
                                     displayZoomControls = false
                                     setSupportZoom(true)
-                                    cacheMode = WebSettings.LOAD_NO_CACHE
+                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                                    cacheMode = if (activeBundle != null) WebSettings.LOAD_DEFAULT else WebSettings.LOAD_NO_CACHE
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                         safeBrowsingEnabled = false
                                     }
                                 }
                                 webChromeClient = WebChromeClient()
                                 webViewClient = object : WebViewClient() {
+                                    override fun shouldInterceptRequest(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): WebResourceResponse? {
+                                        val bundle = activeBundle ?: return super.shouldInterceptRequest(view, request)
+                                        val reqUrl = request?.url?.toString().orEmpty()
+                                        if (!reqUrl.startsWith("http://", ignoreCase = true) &&
+                                            !reqUrl.startsWith("https://", ignoreCase = true)
+                                        ) {
+                                            return super.shouldInterceptRequest(view, request)
+                                        }
+                                        val isMain = request?.isForMainFrame == true
+                                        val resolved = bundle.resolveAsset(reqUrl, isMainFrame = isMain)
+                                        if (resolved != null) {
+                                            val (file, asset) = resolved
+                                            val stream = runCatching { FileInputStream(file) }.getOrNull()
+                                            if (stream != null) {
+                                                val encoding = if (WorldOfflineStorage.isTextMimeType(asset.mimeType)) "UTF-8" else null
+                                                val headers = mapOf(
+                                                    "Access-Control-Allow-Origin" to "*",
+                                                    "Cache-Control" to "no-store"
+                                                )
+                                                return WebResourceResponse(
+                                                    asset.mimeType,
+                                                    encoding,
+                                                    200,
+                                                    "OK",
+                                                    headers,
+                                                    stream
+                                                )
+                                            }
+                                        }
+                                        if (!isMain) {
+                                            return WebResourceResponse(
+                                                "text/plain",
+                                                "UTF-8",
+                                                404,
+                                                "Not Found",
+                                                emptyMap(),
+                                                ByteArrayInputStream(ByteArray(0))
+                                            )
+                                        }
+                                        return null
+                                    }
+
                                     override fun shouldOverrideUrlLoading(
                                         view: WebView?,
                                         request: WebResourceRequest?
                                     ): Boolean {
                                         val uri = request?.url ?: return true
+                                        val bundle = activeBundle
+                                        if (bundle != null && (uri.scheme == "http" || uri.scheme == "https")) {
+                                            val target = uri.toString()
+                                            val inBundle = bundle.resolveAsset(target, isMainFrame = false) != null
+                                            val sameAsEntry = target.substringBefore('#') == bundle.entryUrl.substringBefore('#')
+                                            return !(inBundle || sameAsEntry)
+                                        }
                                         if (uri.scheme == "file") {
                                             val canonical = runCatching {
                                                 File(uri.path.orEmpty()).canonicalPath
@@ -517,7 +587,9 @@ fun OfflineWorldViewer(
                                 }
                                 val localFile = archiveFile
                                 val html = htmlPayload
-                                if (localFile != null) {
+                                if (activeBundle != null) {
+                                    loadUrl(activeBundle.entryUrl.ifBlank { item.sourceUrl.ifBlank { "https://offline.local/" } })
+                                } else if (localFile != null) {
                                     loadUrl(Uri.fromFile(localFile).toString())
                                 } else if (html != null) {
                                     loadDataWithBaseURL(
