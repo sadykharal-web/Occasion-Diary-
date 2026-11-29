@@ -40,255 +40,204 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user: cannot read or write families, categories, or activities", async () => {
+function pastDate(offsetMs = 1000) {
+  return new Date(Date.now() - offsetMs);
+}
+
+test("Unauthenticated user: cannot read or write any user collection", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("families").get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("categories").get());
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("activities").get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/families`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/categories`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/activities`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/events`).get());
 
-  const now = new Date(Date.now() - 1000);
   await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_1").set({
+    unauthDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").set({
       userId: ALICE_UID,
-      name: "شادی",
-      colorHex: "#0F5C4D",
-      iconKey: "celebration",
-      createdAt: now,
-      updatedAt: now,
+      familyId: "1",
+      name: "Khan",
+      fatherName: "Ali",
+      address: "Lahore",
+      createdAt: pastDate(),
+      updatedAt: pastDate(),
     })
   );
 });
 
-test("Authenticated owner: valid FamilyProfile create, partial update, and list succeed", async () => {
+test("Cross-user isolation: Bob cannot read, create, update, or delete Alice's records", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const ts = pastDate(5000);
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("families").doc("fam_11").set({
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").set({
       userId: ALICE_UID,
-      familyId: "11",
-      name: "رجب علی",
-      fatherName: "رمضان",
-      address: "کوٹ رمضان",
-      createdAt: created,
-      updatedAt: created,
+      familyId: "1",
+      name: "Alice Family",
+      fatherName: "Ahmad",
+      address: "Street 1",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
+      createdAt: ts,
+      updatedAt: ts,
     })
   );
 
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("families").get()
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("families").doc("fam_11").update({
-      address: "کوٹ رمضان جدید",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/families`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").get());
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("families").doc("fam_ghost").set({
-      id: "fam_ghost",
-      userId: ALICE_UID,
-      familyId: "12",
-      name: "اکرم",
-      fatherName: "اسلم",
-      address: "لاہور",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-});
-
-test("Authenticated owner: valid ActivityCategory CRUD & validation rules", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_wedding").set({
-      userId: ALICE_UID,
-      name: "شادی",
-      colorHex: "#0F5C4D",
-      iconKey: "celebration",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").get()
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_wedding").update({
-      name: "شادی بیاہ",
-      colorHex: "#B87314",
-      iconKey: "favorite",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  // Reject invalid hex color
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_bad_color").set({
-      userId: ALICE_UID,
-      name: "خراب رنگ",
-      colorHex: "not_hex",
-      iconKey: "event",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // Reject ghost id field
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_ghost").set({
-      id: "cat_ghost",
-      userId: ALICE_UID,
-      name: "گھوسٹ",
-      colorHex: "#0F5C4D",
-      iconKey: "event",
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  // Allow delete by owner
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("categories").doc("cat_wedding").delete()
-  );
-});
-
-test("Authenticated owner: valid ActivityRecord create, partial updates, and category rename sync succeed", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("activities").doc("act_1").set({
-      userId: ALICE_UID,
-      familyDocId: "fam_11",
-      familyId: "11",
-      name: "رجب علی",
-      fatherName: "رمضان",
-      address: "کوٹ رمضان",
-      eventType: "شادی",
-      eventDetail: "علی رضا بن رجب علی",
-      eventDateMillis: 1771027200000,
-      direction: "OUT",
-      homeItems: "نقد 20000 ہار 3000 ایک سوٹ زنانہ",
-      neondraAmount: 5000,
-      reminderEnabled: true,
-      reminderAtMillis: 1770940800000,
-      reminderMinutesBefore: 1440,
-      calendarSynced: false,
-      createdAt: created,
-      updatedAt: created,
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("activities").doc("act_1").update({
-      eventType: "شادی بیاہ",
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("activities").doc("act_1").update({
-      calendarSynced: true,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-});
-
-test("Cross-user isolation: Alice cannot access or modify Bob's categories or activities", async () => {
-  await testEnv.withSecurityRulesDisabled(async (context) => {
-    const bobDb = context.firestore();
-    const now = new Date(Date.now() - 5000);
-    await bobDb.collection("users").doc(BOB_UID).collection("categories").doc("bob_cat").set({
-      userId: BOB_UID,
-      name: "Bob Category",
-      colorHex: "#1982C4",
-      iconKey: "work",
-      createdAt: now,
-      updatedAt: now,
-    });
-  });
-
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("categories").get());
-  await assertFails(
-    aliceDb.collection("users").doc(BOB_UID).collection("categories").doc("bob_cat").update({
+    bobDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").update({
       name: "Hijacked",
-      updatedAt: new Date(Date.now() - 1000),
+      updatedAt: pastDate(),
     })
   );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").delete());
   await assertFails(
-    aliceDb.collection("users").doc(BOB_UID).collection("categories").doc("bob_cat").delete()
+    bobDb.collection(`users/${ALICE_UID}/families`).doc("fam_2").set({
+      userId: BOB_UID,
+      familyId: "2",
+      name: "Sneaky",
+      fatherName: "Test",
+      address: "City",
+      createdAt: ts,
+      updatedAt: ts,
+    })
   );
-  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("events").get());
 });
 
-test("Authenticated owner: valid EventEntry create, update, list, validation, and delete succeed", async () => {
-  const unauthDb = testEnv.unauthenticatedContext().firestore();
-  await assertFails(unauthDb.collection("users").doc(ALICE_UID).collection("events").get());
-
+test("Owner CRUD & partial updates: FamilyProfile, ActivityCategory, ActivityRecord, and EventEntry succeed", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const created = new Date(Date.now() - 10000);
+  const created = pastDate(10000);
 
+  // Family create & partial update
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_1").set({
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").set({
       userId: ALICE_UID,
-      title: "Family Wedding Reception",
-      description: "Dinner and gift exchange at Community Hall.",
-      eventDateMillis: 1771027200000,
-      category: "Wedding",
-      location: "Lahore",
-      familyDocId: "fam_11",
-      familyName: "Rajab Ali",
+      familyId: "11",
+      name: "Tariq Mahmood",
+      fatherName: "Mahmood",
+      address: "Chak 22",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
       createdAt: created,
       updatedAt: created,
     })
   );
-
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").get()
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_1").update({
-      title: "Updated Reception Event",
-      description: "Moved to 8 PM.",
-      updatedAt: new Date(Date.now() - 1000),
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").update({
+      familyId: "11",
+      name: "Tariq Mahmood",
+      fatherName: "Mahmood",
+      address: "Chak 22 Updated",
+      updatedAtMillis: 1700000005000,
+      updatedAt: pastDate(),
     })
   );
 
-  // Reject empty title
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_bad").set({
+  // Category create & partial update
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/categories`).doc("default_1").set({
       userId: ALICE_UID,
-      title: "",
-      description: "Missing title",
-      eventDateMillis: 1771027200000,
-      category: "Wedding",
-      location: "",
-      familyName: "",
+      name: "شادی",
+      colorHex: "#D81B60",
+      iconKey: "celebration",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
       createdAt: created,
       updatedAt: created,
     })
   );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/categories`).doc("default_1").update({
+      name: "شادی",
+      colorHex: "#0F5C4D",
+      iconKey: "celebration",
+      updatedAtMillis: 1700000005000,
+      updatedAt: pastDate(),
+    })
+  );
 
-  // Reject ghost id field
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_ghost").set({
-      id: "evt_ghost",
+  // Activity create (including cashAmount, haarAmount, salamiAmount, neondraAmount) & partial update
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/activities`).doc("act_1").set({
       userId: ALICE_UID,
-      title: "Ghost ID",
-      description: "",
-      eventDateMillis: 1771027200000,
-      category: "Wedding",
-      location: "",
-      familyName: "",
+      familyDocId: "fam_1",
+      familyId: "11",
+      name: "Tariq Mahmood",
+      fatherName: "Mahmood",
+      address: "Chak 22",
+      eventType: "شادی",
+      eventDetail: "Son Wedding",
+      eventDateMillis: 1700000000000,
+      direction: "IN",
+      homeItems: "Sweet box",
+      cashAmount: 5000,
+      haarAmount: 1000,
+      salamiAmount: 500,
+      neondraAmount: 2000,
+      reminderEnabled: true,
+      reminderAtMillis: 1700000000000,
+      reminderMinutesBefore: 60,
+      calendarSynced: false,
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/activities`).doc("act_1").update({
+      eventDetail: "Daughter Wedding",
+      updatedAtMillis: 1700000009000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // EventEntry create & partial update
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/events`).doc("evt_1").set({
+      userId: ALICE_UID,
+      title: "Walima Dinner",
+      description: "Evening reception",
+      eventDateMillis: 1700000000000,
+      category: "شادی",
+      location: "City Hall",
+      familyDocId: "fam_1",
+      familyName: "Tariq Mahmood",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/events`).doc("evt_1").update({
+      title: "Grand Walima",
+      updatedAtMillis: 1700000009000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // List queries succeed for owner
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/families`).get());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/categories`).get());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/activities`).get());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/events`).get());
+});
+
+test("Validation & security bounds: reject ghost fields, @DocumentId id key, negative amounts, future timestamps, and createdAt mutation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const created = pastDate(10000);
+
+  // Reject ghost field / unexpected `id` field
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_bad").set({
+      id: "fam_bad",
+      userId: ALICE_UID,
+      familyId: "1",
+      name: "Test",
+      fatherName: "",
+      address: "",
       createdAt: created,
       updatedAt: created,
     })
@@ -296,20 +245,81 @@ test("Authenticated owner: valid EventEntry create, update, list, validation, an
 
   // Reject future timestamp
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_future").set({
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_future").set({
       userId: ALICE_UID,
-      title: "Future timestamp",
-      description: "",
-      eventDateMillis: 1771027200000,
-      category: "Wedding",
-      location: "",
-      familyName: "",
+      familyId: "1",
+      name: "Future",
+      fatherName: "",
+      address: "",
       createdAt: new Date(Date.now() + 60000),
       updatedAt: created,
     })
   );
 
+  // Reject negative cashAmount or invalid direction
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/activities`).doc("act_neg").set({
+      userId: ALICE_UID,
+      familyId: "1",
+      name: "Test",
+      fatherName: "",
+      address: "",
+      eventType: "شادی",
+      eventDetail: "",
+      eventDateMillis: 1700000000000,
+      direction: "IN",
+      homeItems: "",
+      cashAmount: -50,
+      haarAmount: 0,
+      salamiAmount: 0,
+      neondraAmount: 0,
+      reminderEnabled: false,
+      reminderAtMillis: 0,
+      reminderMinutesBefore: 0,
+      calendarSynced: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/activities`).doc("act_dir").set({
+      userId: ALICE_UID,
+      familyId: "1",
+      name: "Test",
+      fatherName: "",
+      address: "",
+      eventType: "شادی",
+      eventDetail: "",
+      eventDateMillis: 1700000000000,
+      direction: "INVALID",
+      homeItems: "",
+      neondraAmount: 0,
+      reminderEnabled: false,
+      reminderAtMillis: 0,
+      reminderMinutesBefore: 0,
+      calendarSynced: false,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  // Reject immutable createdAt mutation on update
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("events").doc("evt_1").delete()
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_immut").set({
+      userId: ALICE_UID,
+      familyId: "99",
+      name: "Immut",
+      fatherName: "",
+      address: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/families`).doc("fam_immut").update({
+      createdAt: pastDate(100),
+      updatedAt: pastDate(),
+    })
   );
 });

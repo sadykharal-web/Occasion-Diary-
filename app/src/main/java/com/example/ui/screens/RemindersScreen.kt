@@ -54,12 +54,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.cloud.CloudSyncStatus
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
 import com.example.data.UiState
 import com.example.drive.LocalBackupStatus
 import com.example.reminders.ReminderScheduler
 import com.example.ui.components.CategoryBadge
+import com.example.ui.components.CloudSyncBackupCard
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayTime
@@ -70,10 +72,17 @@ import com.example.ui.viewmodel.LedgerDashboardData
 fun RemindersScreen(
     state: UiState<LedgerDashboardData>,
     backupStatus: LocalBackupStatus,
+    cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
     isDarkMode: Boolean = false,
     onToggleDarkMode: (Boolean) -> Unit = {},
     onExportBackupClick: () -> Unit,
     onImportBackupClick: () -> Unit,
+    onGoogleSignInClick: () -> Unit = {},
+    onCloudSignOutClick: () -> Unit = {},
+    onToggleAutoSync: (Boolean) -> Unit = {},
+    onCloudSyncNowClick: () -> Unit = {},
+    onCloudBackupClick: () -> Unit = {},
+    onCloudRestoreClick: (Boolean) -> Unit = {},
     onManageCategoriesClick: () -> Unit,
     onActivityClick: (ActivityRecord) -> Unit,
     onToggleReminder: (ActivityRecord, Boolean) -> Unit,
@@ -335,6 +344,18 @@ fun RemindersScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                CloudSyncBackupCard(
+                    status = cloudSyncStatus,
+                    onGoogleSignInClick = onGoogleSignInClick,
+                    onCloudSignOutClick = onCloudSignOutClick,
+                    onToggleAutoSync = onToggleAutoSync,
+                    onCloudSyncNowClick = onCloudSyncNowClick,
+                    onCloudBackupClick = onCloudBackupClick,
+                    onCloudRestoreClick = onCloudRestoreClick
+                )
             }
 
             item {

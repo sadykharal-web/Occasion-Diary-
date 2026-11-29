@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -60,6 +62,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.ai.configureAppCheck
+import com.example.cloud.CloudSyncRepository
+import com.example.cloud.GoogleAuthHelper
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
 import com.example.data.FamilyIdentityMatcher
@@ -115,10 +119,17 @@ class MainActivity : ComponentActivity() {
                 (appContext as? OccasionDiaryApplication)?.repository
                     ?: LedgerRepository(OccasionDiaryDatabase.getInstance(appContext))
             }
+            val cloudSyncRepository = remember(appContext) {
+                (appContext as? OccasionDiaryApplication)?.cloudSyncRepository
+                    ?: CloudSyncRepository(appContext)
+            }
             val viewModel: LedgerViewModel = viewModel(
                 factory = viewModelFactory {
                     initializer {
-                        LedgerViewModel(repository)
+                        LedgerViewModel(
+                            repository = repository,
+                            cloudSyncRepository = cloudSyncRepository
+                        )
                     }
                 }
             )
@@ -175,8 +186,11 @@ fun OccasionDiaryAppShell(
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val localBackupStatus by viewModel.localBackupStatus.collectAsStateWithLifecycle()
+    val cloudSyncStatus by viewModel.cloudSyncStatus.collectAsStateWithLifecycle()
     val selectedSingleFamilyId by viewModel.selectedSingleFamilyId.collectAsStateWithLifecycle()
     val singleFamilyComparisonState by viewModel.singleFamilyComparisonState.collectAsStateWithLifecycle()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val authScope = rememberCoroutineScope()
 
     var didAttemptCategorySeed by remember { mutableStateOf(false) }
     LaunchedEffect(dashboardState) {
@@ -519,6 +533,7 @@ fun OccasionDiaryAppShell(
                         RemindersScreen(
                             state = dashboardState,
                             backupStatus = localBackupStatus,
+                            cloudSyncStatus = cloudSyncStatus,
                             isDarkMode = isDarkMode,
                             onToggleDarkMode = { enabled ->
                                 viewModel.setDarkMode(context, enabled)
@@ -535,6 +550,32 @@ fun OccasionDiaryAppShell(
                                         "*/*"
                                     )
                                 )
+                            },
+                            onGoogleSignInClick = {
+                                viewModel.onCloudSignInStarted()
+                                GoogleAuthHelper.onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    scope = authScope,
+                                    onAuthSuccess = { viewModel.onCloudSignInSuccess(context) },
+                                    onAuthError = { msg -> viewModel.onCloudSignInError(msg) },
+                                    onAuthCancelled = { viewModel.onCloudSignInCancelled() }
+                                )
+                            },
+                            onCloudSignOutClick = {
+                                viewModel.signOutCloud(context, credentialManager)
+                            },
+                            onToggleAutoSync = { enabled ->
+                                viewModel.setAutoSyncEnabled(context, enabled)
+                            },
+                            onCloudSyncNowClick = {
+                                viewModel.syncNow(context)
+                            },
+                            onCloudBackupClick = {
+                                viewModel.backupToCloud(context)
+                            },
+                            onCloudRestoreClick = { replaceLocal ->
+                                viewModel.restoreFromCloud(context, replaceLocal)
                             },
                             onManageCategoriesClick = {
                                 navController.navigate(ROUTE_CATEGORIES)

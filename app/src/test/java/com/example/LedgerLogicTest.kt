@@ -1005,6 +1005,66 @@ class LedgerLogicTest {
         )
         assertEquals(listOf("f1", "f2"), byEventType.map { it.first.id })
     }
+
+    @Test
+    fun `CloudSyncMappers enforces Firestore rules parity and computes bidirectional diff cleanly`() {
+        assertEquals("fam_1-abc", com.example.cloud.CloudSyncMappers.toFirestoreDocId("fam_1-abc"))
+        val sanitized = com.example.cloud.CloudSyncMappers.toFirestoreDocId("family with spaces / #1")
+        assertTrue(sanitized.matches(Regex("^[a-zA-Z0-9_\\-]{1,128}$")))
+
+        val act = ActivityRecord(
+            id = "act_1",
+            familyDocId = null,
+            familyId = "5",
+            name = "Bilal",
+            fatherName = "Aslam",
+            address = "Lahore",
+            eventType = "شادی",
+            eventDetail = "Bilal Wedding",
+            eventDateMillis = 1700000000000L,
+            direction = "IN",
+            homeItems = "Sweets",
+            cashAmount = 3000L,
+            haarAmount = 500L,
+            salamiAmount = 200L,
+            neondraAmount = 1000L,
+            createdAtMillis = 1700000001000L,
+            updatedAtMillis = 1700000002000L
+        )
+        val createMap = com.example.cloud.CloudSyncMappers.activityToCreateMap(act, "uid_123")
+        assertFalse("Create map must not contain @DocumentId id", "id" in createMap)
+        assertFalse("Create map must omit null familyDocId", "familyDocId" in createMap)
+        assertEquals("uid_123", createMap["userId"])
+        assertEquals(3000L, createMap["cashAmount"])
+        assertEquals(500L, createMap["haarAmount"])
+        assertEquals(200L, createMap["salamiAmount"])
+        assertEquals(1000L, createMap["neondraAmount"])
+        assertTrue("createdAt" in createMap && "updatedAt" in createMap)
+
+        val updateMap = com.example.cloud.CloudSyncMappers.activityToUpdateMap(act)
+        assertFalse("Update map must not mutate userId", "userId" in updateMap)
+        assertFalse("Update map must not mutate createdAt", "createdAt" in updateMap)
+        assertTrue("updatedAt" in updateMap)
+
+        // Bidirectional sync diff test
+        val localFams = listOf(
+            FamilyProfile(id = "f1", familyId = "1", name = "Local Newer", updatedAtMillis = 2000L),
+            FamilyProfile(id = "f2", familyId = "2", name = "Local Older", updatedAtMillis = 1000L),
+            FamilyProfile(id = "f3", familyId = "3", name = "Local Only", updatedAtMillis = 1500L)
+        )
+        val cloudFams = listOf(
+            FamilyProfile(id = "f1", familyId = "1", name = "Cloud Older", updatedAtMillis = 1000L),
+            FamilyProfile(id = "f2", familyId = "2", name = "Cloud Newer", updatedAtMillis = 3000L),
+            FamilyProfile(id = "f4", familyId = "4", name = "Cloud Only", updatedAtMillis = 2500L)
+        )
+        val diff = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = localFams,
+            localCategories = emptyList(),
+            localActivities = emptyList(),
+            localEvents = emptyList(),
+            cloud = com.example.cloud.CloudBundle(families = cloudFams)
+        )
+        assertEquals(setOf("f1", "f3"), diff.familiesToPush.map { it.id }.toSet())
+        assertEquals(setOf("f2", "f4"), diff.familiesToPull.map { it.id }.toSet())
+    }
 }
-
-

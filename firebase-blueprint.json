@@ -2,7 +2,7 @@
   "entities": {
     "FamilyProfile": {
       "title": "FamilyProfile",
-      "description": "Synchronized family directory entry storing Name, Family ID (FN), Father Name, and Address for automatic cascading dropdowns.",
+      "description": "Synchronized family directory entry storing Name, Family ID (FN), Father Name, Address, and client sync timestamps.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
@@ -11,8 +11,10 @@
         "fatherName": { "type": "string", "description": "Father name." },
         "address": { "type": "string", "description": "Village, neighborhood, or street address." },
         "phone": { "type": "string", "description": "Optional contact phone number." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "familyId", "name", "fatherName", "address", "createdAt", "updatedAt"]
     },
@@ -25,14 +27,16 @@
         "name": { "type": "string", "description": "Category display name." },
         "colorHex": { "type": "string", "description": "Hex color string like #0F5C4D." },
         "iconKey": { "type": "string", "description": "Material icon identifier key." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "name", "colorHex", "iconKey", "createdAt", "updatedAt"]
     },
     "ActivityRecord": {
       "title": "ActivityRecord",
-      "description": "Daily activity, event, Neondra ledger, home items, and reminder record.",
+      "description": "Daily activity, event, Cash/Haar/Salami/Neondra ledger, home items, and reminder record.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
@@ -42,17 +46,22 @@
         "fatherName": { "type": "string", "description": "Father name." },
         "address": { "type": "string", "description": "Address." },
         "eventType": { "type": "string", "description": "Event or activity category name." },
-        "eventDetail": { "type": "string", "description": "Event detail (E-Detail)." },
+        "eventDetail": { "type": "string", "description": "Event detail / Event name." },
         "eventDateMillis": { "type": "integer", "description": "Event date and time in epoch milliseconds." },
         "direction": { "type": "string", "enum": ["IN", "OUT"], "description": "IN or OUT." },
-        "homeItems": { "type": "string", "description": "Home gifts, cash, sweets, clothes, or notes." },
+        "homeItems": { "type": "string", "description": "Home gifts, sweets, clothes, or notes." },
+        "cashAmount": { "type": "integer", "description": "Cash numeric amount." },
+        "haarAmount": { "type": "integer", "description": "Haar numeric amount." },
+        "salamiAmount": { "type": "integer", "description": "Salami numeric amount." },
         "neondraAmount": { "type": "integer", "description": "Neondra numeric amount." },
         "reminderEnabled": { "type": "boolean", "description": "Whether a local reminder alarm is active." },
         "reminderAtMillis": { "type": "integer", "description": "Epoch millis when reminder should fire." },
         "reminderMinutesBefore": { "type": "integer", "description": "Reminder offset in minutes before event time." },
         "calendarSynced": { "type": "boolean", "description": "Whether exported to device calendar." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
       },
       "required": [
         "userId", "familyId", "name", "fatherName", "address",
@@ -75,8 +84,10 @@
         "location": { "type": "string", "description": "Optional event venue or address." },
         "familyDocId": { "type": "string", "description": "Optional linked FamilyProfile document ID." },
         "familyName": { "type": "string", "description": "Optional linked family name." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated." }
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
       },
       "required": [
         "userId", "title", "description", "eventDateMillis",

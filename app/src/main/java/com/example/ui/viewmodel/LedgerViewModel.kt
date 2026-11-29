@@ -10,6 +10,12 @@ import com.example.ai.AiBalanceComparisonResult
 import com.example.ai.AiFollowUpChatMessage
 import com.example.ai.AiSearchResult
 import com.example.ai.SingleFamilyInOutComparison
+import com.example.cloud.CloudSyncMappers
+import com.example.cloud.CloudSyncPreferences
+import com.example.cloud.CloudSyncRepository
+import com.example.cloud.CloudSyncStatus
+import com.example.cloud.GoogleAuthHelper
+import com.example.cloud.authStateFlow
 import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityRecord
@@ -24,16 +30,24 @@ import com.example.drive.LocalBackupManager
 import com.example.drive.LocalBackupStatus
 import com.example.reminders.ReminderScheduler
 import com.example.ui.theme.ThemePreferences
+import androidx.credentials.CredentialManager
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LedgerFilter(val label: String) {
     ALL("All"),
@@ -69,7 +83,8 @@ data class LedgerDashboardData(
 
 class LedgerViewModel(
     private val repository: LedgerRepository,
-    private val aiRepository: AiAssistantRepository = AiAssistantRepository()
+    private val aiRepository: AiAssistantRepository = AiAssistantRepository(),
+    private val cloudSyncRepository: CloudSyncRepository? = null
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -101,6 +116,13 @@ class LedgerViewModel(
 
     private val _localBackupStatus = MutableStateFlow(LocalBackupStatus())
     val localBackupStatus: StateFlow<LocalBackupStatus> = _localBackupStatus.asStateFlow()
+
+    private val _cloudSyncStatus = MutableStateFlow(CloudSyncStatus())
+    val cloudSyncStatus: StateFlow<CloudSyncStatus> = _cloudSyncStatus.asStateFlow()
+
+    private var authObserveJob: Job? = null
+    private var cloudListenerJob: Job? = null
+    private var activeCloudListenerUid: String? = null
 
     private val _aiSearchState = MutableStateFlow<UiState<AiSearchResult>?>(null)
     val aiSearchState: StateFlow<UiState<AiSearchResult>?> = _aiSearchState.asStateFlow()
@@ -248,9 +270,359 @@ class LedgerViewModel(
         )
 
     fun initBackupPrefs(context: Context) {
+        val appContext = context.applicationContext
         _localBackupStatus.value = _localBackupStatus.value.copy(
-            lastBackupMillis = LocalBackupManager.getLastBackupMillis(context)
+            lastBackupMillis = LocalBackupManager.getLastBackupMillis(appContext)
         )
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            autoSyncEnabled = CloudSyncPreferences.isAutoSyncEnabled(appContext),
+            lastSyncMillis = CloudSyncPreferences.getLastSyncMillis(appContext),
+            lastBackupMillis = CloudSyncPreferences.getLastBackupMillis(appContext)
+        )
+        startObservingCloudAuth(appContext)
+    }
+
+    private fun startObservingCloudAuth(appContext: Context) {
+        if (cloudSyncRepository == null || authObserveJob != null) return
+        val firebaseAuth = runCatching { Firebase.auth }.getOrNull() ?: return
+        authObserveJob = viewModelScope.launch {
+            firebaseAuth.authStateFlow().collect { user ->
+                if (user == null) {
+                    stopCloudAutoSyncListener()
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isSignedIn = false,
+                        userId = null,
+                        userEmail = null,
+                        userDisplayName = null,
+                        isSigningIn = false,
+                        isBusy = false
+                    )
+                } else {
+                    val autoEnabled = CloudSyncPreferences.isAutoSyncEnabled(appContext)
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isSignedIn = true,
+                        userId = user.uid,
+                        userEmail = user.email,
+                        userDisplayName = user.displayName,
+                        autoSyncEnabled = autoEnabled,
+                        isSigningIn = false,
+                        errorMessage = null
+                    )
+                    if (autoEnabled) {
+                        startCloudAutoSyncListener(appContext, user.uid)
+                    } else {
+                        stopCloudAutoSyncListener()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun startCloudAutoSyncListener(appContext: Context, uid: String) {
+        val repo = cloudSyncRepository ?: return
+        if (uid.isBlank()) return
+        if (activeCloudListenerUid == uid && cloudListenerJob?.isActive == true) return
+        stopCloudAutoSyncListener()
+        activeCloudListenerUid = uid
+        cloudListenerJob = viewModelScope.launch {
+            repo.observeCloudBundle(uid)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Cloud auto-sync listener error", rootError)
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        errorMessage = rootError.localizedMessage ?: "Cloud sync paused"
+                    )
+                }
+                .collect { cloudBundle ->
+                    val localData = (dashboardState.value as? UiState.Success)?.data
+                        ?: (dashboardState.first { it is UiState.Success } as UiState.Success).data
+                    val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
+                        localFamilies = localData.families,
+                        localCategories = localData.categories,
+                        localActivities = localData.activities,
+                        localEvents = localData.events,
+                        cloud = cloudBundle
+                    )
+                    if (diff.pulledCount > 0) {
+                        repository.applyCloudRecordsToLocal(
+                            families = diff.familiesToPull,
+                            categories = diff.categoriesToPull,
+                            activities = diff.activitiesToPull,
+                            events = diff.eventsToPull
+                        )
+                        val now = System.currentTimeMillis()
+                        CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                            lastSyncMillis = now,
+                            statusMessage = "Auto-synced ${diff.pulledCount} updates from cloud",
+                            errorMessage = null
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun stopCloudAutoSyncListener() {
+        cloudListenerJob?.cancel()
+        cloudListenerJob = null
+        activeCloudListenerUid = null
+    }
+
+    fun onCloudSignInStarted() {
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            isSigningIn = true,
+            errorMessage = null,
+            statusMessage = null
+        )
+    }
+
+    fun onCloudSignInCancelled() {
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            isSigningIn = false
+        )
+    }
+
+    fun onCloudSignInError(message: String) {
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            isSigningIn = false,
+            errorMessage = message
+        )
+        _actionMessage.value = message
+    }
+
+    fun onCloudSignInSuccess(context: Context) {
+        val appContext = context.applicationContext
+        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        val autoEnabled = CloudSyncPreferences.isAutoSyncEnabled(appContext)
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            isSignedIn = user != null,
+            userId = user?.uid,
+            userEmail = user?.email,
+            userDisplayName = user?.displayName,
+            autoSyncEnabled = autoEnabled,
+            isSigningIn = false,
+            errorMessage = null,
+            statusMessage = "Google account connected"
+        )
+        _actionMessage.value = "Google account connected for optional backup & sync."
+        if (user != null && autoEnabled) {
+            syncNow(appContext)
+            startCloudAutoSyncListener(appContext, user.uid)
+        }
+    }
+
+    fun signOutCloud(context: Context, credentialManager: CredentialManager) {
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(isBusy = true, errorMessage = null)
+            withContext(NonCancellable) {
+                stopCloudAutoSyncListener()
+                GoogleAuthHelper.signOut(credentialManager)
+            }
+            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                isSignedIn = false,
+                userId = null,
+                userEmail = null,
+                userDisplayName = null,
+                isBusy = false,
+                statusMessage = "Signed out • Offline data remains on device"
+            )
+            _actionMessage.value = "Signed out of Google Cloud Sync. Your device data is untouched."
+            CloudSyncPreferences.getLastSyncMillis(appContext)
+        }
+    }
+
+    fun setAutoSyncEnabled(context: Context, enabled: Boolean) {
+        val appContext = context.applicationContext
+        CloudSyncPreferences.setAutoSyncEnabled(appContext, enabled)
+        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+            autoSyncEnabled = enabled,
+            errorMessage = null
+        )
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        if (enabled && !uid.isNullOrBlank()) {
+            syncNow(appContext)
+            startCloudAutoSyncListener(appContext, uid)
+        } else {
+            stopCloudAutoSyncListener()
+        }
+    }
+
+    fun backupToCloud(context: Context) {
+        val repo = cloudSyncRepository ?: return
+        val currentData = (dashboardState.value as? UiState.Success)?.data ?: return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                isBusy = true,
+                statusMessage = null,
+                errorMessage = null
+            )
+            val result = repo.backupAllToCloud(
+                families = currentData.families,
+                categories = currentData.categories,
+                activities = currentData.activities,
+                events = currentData.events
+            )
+            result.onSuccess { count ->
+                val now = System.currentTimeMillis()
+                CloudSyncPreferences.saveLastBackupMillis(appContext, now)
+                CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    lastBackupMillis = now,
+                    lastSyncMillis = now,
+                    statusMessage = "$count records backed up to Cloud",
+                    errorMessage = null
+                )
+                _actionMessage.value = "Cloud backup completed ($count records)."
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: "Cloud backup failed."
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    errorMessage = msg
+                )
+                _actionMessage.value = msg
+            }
+        }
+    }
+
+    fun restoreFromCloud(context: Context, replaceLocal: Boolean = false) {
+        val repo = cloudSyncRepository ?: return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                isBusy = true,
+                statusMessage = null,
+                errorMessage = null
+            )
+            val fetchRes = repo.fetchCloudBundle()
+            fetchRes.onSuccess { bundle ->
+                val localRes = if (replaceLocal) {
+                    repository.replaceWithCloudBundle(
+                        families = bundle.families,
+                        categories = bundle.categories,
+                        activities = bundle.activities,
+                        events = bundle.events
+                    )
+                } else {
+                    repository.applyCloudRecordsToLocal(
+                        families = bundle.families,
+                        categories = bundle.categories,
+                        activities = bundle.activities,
+                        events = bundle.events
+                    )
+                }
+                localRes.onSuccess { restoredCount ->
+                    val now = System.currentTimeMillis()
+                    CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        lastSyncMillis = now,
+                        statusMessage = "Restored $restoredCount records from Cloud",
+                        errorMessage = null
+                    )
+                    _actionMessage.value = "Cloud restore completed ($restoredCount records)."
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Failed to save restored cloud records."
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        errorMessage = msg
+                    )
+                    _actionMessage.value = msg
+                }
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: "Cloud restore failed."
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    errorMessage = msg
+                )
+                _actionMessage.value = msg
+            }
+        }
+    }
+
+    fun syncNow(context: Context) {
+        val repo = cloudSyncRepository ?: return
+        val currentData = (dashboardState.value as? UiState.Success)?.data ?: return
+        val appContext = context.applicationContext
+        viewModelScope.launch {
+            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                isBusy = true,
+                statusMessage = null,
+                errorMessage = null
+            )
+            val fetchRes = repo.fetchCloudBundle()
+            fetchRes.onSuccess { cloudBundle ->
+                val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
+                    localFamilies = currentData.families,
+                    localCategories = currentData.categories,
+                    localActivities = currentData.activities,
+                    localEvents = currentData.events,
+                    cloud = cloudBundle
+                )
+                val pushRes = if (diff.pushedCount > 0) {
+                    repo.pushDiffToCloud(diff, cloudBundle)
+                } else {
+                    Result.success(0)
+                }
+                if (pushRes.isFailure) {
+                    val errMsg = pushRes.exceptionOrNull()?.localizedMessage ?: "Cloud push failed."
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        errorMessage = errMsg
+                    )
+                    _actionMessage.value = errMsg
+                    return@onSuccess
+                }
+                if (diff.pulledCount > 0) {
+                    repository.applyCloudRecordsToLocal(
+                        families = diff.familiesToPull,
+                        categories = diff.categoriesToPull,
+                        activities = diff.activitiesToPull,
+                        events = diff.eventsToPull
+                    )
+                }
+                val now = System.currentTimeMillis()
+                CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                val msg = if (diff.pushedCount == 0 && diff.pulledCount == 0) {
+                    "Already up to date with Cloud"
+                } else {
+                    "Synced: ${diff.pushedCount} uploaded, ${diff.pulledCount} downloaded"
+                }
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    lastSyncMillis = now,
+                    statusMessage = msg,
+                    errorMessage = null
+                )
+                _actionMessage.value = msg
+            }.onFailure { err ->
+                val msg = err.localizedMessage ?: "Cloud sync failed."
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    errorMessage = msg
+                )
+                _actionMessage.value = msg
+            }
+        }
+    }
+
+    private fun shouldAutoSyncToCloud(): Boolean {
+        if (cloudSyncRepository == null || !_cloudSyncStatus.value.autoSyncEnabled) return false
+        return runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
+    }
+
+    private fun launchAutoSyncBlock(block: suspend (CloudSyncRepository) -> Unit) {
+        val repo = cloudSyncRepository ?: return
+        if (!shouldAutoSyncToCloud()) return
+        viewModelScope.launch {
+            runCatching { block(repo) }
+        }
     }
 
     fun initThemePrefs(context: Context, systemDark: Boolean) {
@@ -332,6 +704,7 @@ class LedgerViewModel(
             val result = repository.saveEvent(entry)
             _isSaving.value = false
             result.onSuccess { saved ->
+                launchAutoSyncBlock { it.upsertEvent(saved) }
                 _actionMessage.value = if (entry.id.isBlank()) {
                     "Event \"${saved.title}\" saved offline on your device."
                 } else {
@@ -348,6 +721,7 @@ class LedgerViewModel(
         viewModelScope.launch {
             repository.deleteEvent(eventId)
                 .onSuccess {
+                    launchAutoSyncBlock { it.deleteEvent(eventId) }
                     _actionMessage.value = "Event deleted."
                 }
                 .onFailure { err ->
@@ -370,6 +744,9 @@ class LedgerViewModel(
             )
             _isSaving.value = false
             result.onSuccess {
+                launchAutoSyncBlock {
+                    it.renameEventGroup(activityIds, eventIds, newTitle, System.currentTimeMillis())
+                }
                 _actionMessage.value = "Event updated to \"${newTitle.trim()}\"."
             }.onFailure { err ->
                 _actionMessage.value = err.localizedMessage ?: "Failed to rename event."
@@ -388,6 +765,7 @@ class LedgerViewModel(
                     activityIds.forEach { actId ->
                         ReminderScheduler.cancelReminder(context.applicationContext, actId)
                     }
+                    launchAutoSyncBlock { it.deleteEventGroup(activityIds, eventIds) }
                     _actionMessage.value = "Event deleted."
                 }
                 .onFailure { err ->
@@ -815,6 +1193,7 @@ class LedgerViewModel(
             )
             _isSaving.value = false
             result.onSuccess { saved ->
+                launchAutoSyncBlock { it.upsertCategory(saved) }
                 _actionMessage.value = "Event type saved offline."
                 onSaved(saved)
             }.onFailure { err ->
@@ -827,6 +1206,7 @@ class LedgerViewModel(
         viewModelScope.launch {
             repository.deleteCategory(categoryId)
                 .onSuccess {
+                    launchAutoSyncBlock { it.deleteCategory(categoryId) }
                     _actionMessage.value = "Event type deleted."
                 }
                 .onFailure { err ->
@@ -877,6 +1257,14 @@ class LedgerViewModel(
             )
             _isSaving.value = false
             result.onSuccess { saved ->
+                launchAutoSyncBlock { repo ->
+                    repo.upsertActivity(saved)
+                    val linkedFamily = (dashboardState.value as? UiState.Success)?.data?.families
+                        ?.firstOrNull { it.id == saved.familyDocId }
+                    if (linkedFamily != null) {
+                        repo.upsertFamily(linkedFamily)
+                    }
+                }
                 _actionMessage.value = if (matchedBeforeSave != null) {
                     "نیوندرا saved & linked to Family FN ${saved.familyId}."
                 } else {
@@ -912,6 +1300,14 @@ class LedgerViewModel(
                 } else {
                     ReminderScheduler.cancelReminder(context.applicationContext, saved.id)
                 }
+                launchAutoSyncBlock { repo ->
+                    repo.upsertActivity(saved)
+                    val linkedFamily = (dashboardState.value as? UiState.Success)?.data?.families
+                        ?.firstOrNull { it.id == saved.familyDocId }
+                    if (linkedFamily != null) {
+                        repo.upsertFamily(linkedFamily)
+                    }
+                }
                 _actionMessage.value = "Entry saved offline to Family FN ${saved.familyId}."
                 onSaved(saved)
             }.onFailure { err ->
@@ -938,6 +1334,7 @@ class LedgerViewModel(
             )
             _isSaving.value = false
             result.onSuccess { saved ->
+                launchAutoSyncBlock { it.upsertFamily(saved) }
                 _actionMessage.value = "Family FN ${saved.familyId} and linked entries updated offline."
                 onSaved()
             }.onFailure { err ->
@@ -969,8 +1366,10 @@ class LedgerViewModel(
                 val updated = record.copy(
                     reminderEnabled = enabled,
                     reminderAtMillis = computedReminderAt,
-                    reminderMinutesBefore = if (enabled) minutesBefore else 0L
+                    reminderMinutesBefore = if (enabled) minutesBefore else 0L,
+                    updatedAtMillis = System.currentTimeMillis()
                 )
+                launchAutoSyncBlock { it.upsertActivity(updated) }
                 if (enabled) {
                     ReminderScheduler.scheduleReminder(context.applicationContext, updated)
                     _actionMessage.value = "Reminder enabled."
@@ -988,6 +1387,12 @@ class LedgerViewModel(
         viewModelScope.launch {
             repository.markCalendarSynced(recordId, true)
                 .onSuccess {
+                    val updated = (dashboardState.value as? UiState.Success)?.data?.activities
+                        ?.firstOrNull { it.id == recordId }
+                        ?.copy(calendarSynced = true, updatedAtMillis = System.currentTimeMillis())
+                    if (updated != null) {
+                        launchAutoSyncBlock { it.upsertActivity(updated) }
+                    }
                     _actionMessage.value = "Entry synced with device calendar."
                 }
         }
@@ -1000,6 +1405,7 @@ class LedgerViewModel(
             _isSaving.value = false
             result.onSuccess {
                 ReminderScheduler.cancelReminder(context.applicationContext, activityId)
+                launchAutoSyncBlock { it.deleteActivity(activityId) }
                 _actionMessage.value = "Entry deleted."
                 onDeleted()
             }.onFailure { err ->
@@ -1012,12 +1418,19 @@ class LedgerViewModel(
         viewModelScope.launch {
             repository.deleteFamily(familyDocId)
                 .onSuccess {
+                    launchAutoSyncBlock { it.deleteFamily(familyDocId) }
                     _actionMessage.value = "Family record deleted."
                 }
                 .onFailure { err ->
                     _actionMessage.value = err.localizedMessage ?: "Failed to delete family."
                 }
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        authObserveJob?.cancel()
+        stopCloudAutoSyncListener()
     }
 
     private companion object {

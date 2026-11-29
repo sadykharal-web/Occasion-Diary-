@@ -28,6 +28,14 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isValidOptionalEpochMillis(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0);
+    }
+
+    function isValidOptionalAmount(data, key) {
+      return !(key in data) || (data[key] is int && data[key] >= 0 && data[key] <= 1000000000);
+    }
+
     // Entity 1: FamilyProfile validation helper
     function isValidFamilyProfile(data, userId) {
       return data.userId is string &&
@@ -43,7 +51,9 @@ service cloud.firestore {
              data.fatherName.size() <= 100 &&
              data.address is string &&
              data.address.size() <= 200 &&
-             (!('phone' in data) || (data.phone is string && data.phone.size() <= 30)) &&
+             (!('phone' in data) || data.phone == null || (data.phone is string && data.phone.size() <= 30)) &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -65,6 +75,8 @@ service cloud.firestore {
              data.iconKey is string &&
              data.iconKey.size() >= 1 &&
              data.iconKey.size() <= 40 &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -76,7 +88,7 @@ service cloud.firestore {
       return data.userId is string &&
              data.userId == userId &&
              data.userId == request.auth.uid &&
-             (!('familyDocId' in data) || (data.familyDocId is string && data.familyDocId.size() <= 128)) &&
+             (!('familyDocId' in data) || data.familyDocId == null || (data.familyDocId is string && data.familyDocId.size() <= 128)) &&
              data.familyId is string &&
              data.familyId.size() <= 40 &&
              data.name is string &&
@@ -97,6 +109,9 @@ service cloud.firestore {
              (data.direction == 'IN' || data.direction == 'OUT') &&
              data.homeItems is string &&
              data.homeItems.size() <= 1000 &&
+             isValidOptionalAmount(data, 'cashAmount') &&
+             isValidOptionalAmount(data, 'haarAmount') &&
+             isValidOptionalAmount(data, 'salamiAmount') &&
              data.neondraAmount is int &&
              data.neondraAmount >= 0 &&
              data.neondraAmount <= 1000000000 &&
@@ -107,6 +122,8 @@ service cloud.firestore {
              data.reminderMinutesBefore >= 0 &&
              data.reminderMinutesBefore <= 10080 &&
              data.calendarSynced is bool &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -129,9 +146,11 @@ service cloud.firestore {
              data.category.size() <= 80 &&
              data.location is string &&
              data.location.size() <= 200 &&
-             (!('familyDocId' in data) || (data.familyDocId is string && data.familyDocId.size() <= 128)) &&
+             (!('familyDocId' in data) || data.familyDocId == null || (data.familyDocId is string && data.familyDocId.size() <= 128)) &&
              data.familyName is string &&
              data.familyName.size() <= 100 &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -145,7 +164,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(familyDocId) &&
                        incoming().keys().hasAll(['userId', 'familyId', 'name', 'fatherName', 'address', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'familyId', 'name', 'fatherName', 'address', 'phone', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'familyId', 'name', 'fatherName', 'address', 'phone', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                        isValidFamilyProfile(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -153,7 +172,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidFamilyProfile(incoming(), userId) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['familyId', 'name', 'fatherName', 'address', 'phone', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['familyId', 'name', 'fatherName', 'address', 'phone', 'createdAtMillis', 'updatedAtMillis', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(familyDocId);
     }
@@ -165,7 +184,7 @@ service cloud.firestore {
       allow create: if isOwner(userId) &&
                        isValidId(categoryId) &&
                        incoming().keys().hasAll(['userId', 'name', 'colorHex', 'iconKey', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'iconKey', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'name', 'colorHex', 'iconKey', 'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt']) &&
                        isValidActivityCategory(incoming(), userId);
 
       allow update: if isOwner(userId) &&
@@ -173,7 +192,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt &&
                        isValidActivityCategory(incoming(), userId) &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorHex', 'iconKey', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['name', 'colorHex', 'iconKey', 'createdAtMillis', 'updatedAtMillis', 'updatedAt']);
 
       allow delete: if isOwner(userId) && isValidId(categoryId);
     }
@@ -194,9 +213,9 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'familyDocId', 'familyId', 'name', 'fatherName', 'address',
                          'eventType', 'eventDetail', 'eventDateMillis', 'direction',
-                         'homeItems', 'neondraAmount', 'reminderEnabled',
-                         'reminderAtMillis', 'reminderMinutesBefore', 'calendarSynced',
-                         'createdAt', 'updatedAt'
+                         'homeItems', 'cashAmount', 'haarAmount', 'salamiAmount', 'neondraAmount',
+                         'reminderEnabled', 'reminderAtMillis', 'reminderMinutesBefore', 'calendarSynced',
+                         'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidActivityRecord(incoming(), userId);
 
@@ -209,21 +228,24 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly([
                            'familyDocId', 'familyId', 'name', 'fatherName', 'address',
                            'eventType', 'eventDetail', 'eventDateMillis', 'direction',
-                           'homeItems', 'neondraAmount', 'reminderEnabled',
-                           'reminderAtMillis', 'reminderMinutesBefore', 'calendarSynced',
-                           'updatedAt'
+                           'homeItems', 'cashAmount', 'haarAmount', 'salamiAmount', 'neondraAmount',
+                           'reminderEnabled', 'reminderAtMillis', 'reminderMinutesBefore', 'calendarSynced',
+                           'createdAtMillis', 'updatedAtMillis', 'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'reminderEnabled', 'reminderAtMillis', 'reminderMinutesBefore', 'updatedAt'
+                           'reminderEnabled', 'reminderAtMillis', 'reminderMinutesBefore', 'updatedAtMillis', 'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'calendarSynced', 'updatedAt'
+                           'calendarSynced', 'updatedAtMillis', 'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'familyId', 'name', 'fatherName', 'address', 'updatedAt'
+                           'familyId', 'name', 'fatherName', 'address', 'updatedAtMillis', 'updatedAt'
                          ]) ||
                          incoming().diff(existing()).affectedKeys().hasOnly([
-                           'eventType', 'updatedAt'
+                           'eventType', 'updatedAtMillis', 'updatedAt'
+                         ]) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'eventDetail', 'updatedAtMillis', 'updatedAt'
                          ])
                        );
 
@@ -243,7 +265,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'title', 'description', 'eventDateMillis',
                          'category', 'location', 'familyDocId', 'familyName',
-                         'createdAt', 'updatedAt'
+                         'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidEventEntry(incoming(), userId);
 
@@ -254,7 +276,8 @@ service cloud.firestore {
                        isValidEventEntry(incoming(), userId) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title', 'description', 'eventDateMillis',
-                         'category', 'location', 'familyDocId', 'familyName', 'updatedAt'
+                         'category', 'location', 'familyDocId', 'familyName',
+                         'createdAtMillis', 'updatedAtMillis', 'updatedAt'
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(eventId);

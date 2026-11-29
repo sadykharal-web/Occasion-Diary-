@@ -226,6 +226,35 @@ interface OccasionDiaryDao {
 
     @Query("UPDATE activities SET calendarSynced = :synced, updatedAtMillis = :updatedAtMillis WHERE id = :activityId")
     suspend fun updateCalendarSynced(activityId: String, synced: Boolean, updatedAtMillis: Long)
+
+    @Query("DELETE FROM families")
+    suspend fun clearAllFamilies()
+
+    @Query("DELETE FROM categories")
+    suspend fun clearAllCategories()
+
+    @Query("DELETE FROM activities")
+    suspend fun clearAllActivities()
+
+    @Query("DELETE FROM events")
+    suspend fun clearAllEvents()
+
+    @androidx.room.Transaction
+    suspend fun replaceAllData(
+        families: List<FamilyEntity>,
+        categories: List<CategoryEntity>,
+        activities: List<ActivityEntity>,
+        events: List<EventEntity>
+    ) {
+        clearAllActivities()
+        clearAllEvents()
+        clearAllFamilies()
+        clearAllCategories()
+        if (categories.isNotEmpty()) upsertCategories(categories)
+        if (families.isNotEmpty()) upsertFamilies(families)
+        if (activities.isNotEmpty()) upsertActivities(activities)
+        if (events.isNotEmpty()) upsertEvents(events)
+    }
 }
 
 @Database(

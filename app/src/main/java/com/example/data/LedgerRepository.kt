@@ -733,4 +733,169 @@ class LedgerRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun applyCloudRecordsToLocal(
+        families: List<FamilyProfile>,
+        categories: List<ActivityCategory>,
+        activities: List<ActivityRecord>,
+        events: List<EventEntry>
+    ): Result<Int> {
+        return try {
+            val famEntities = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { fam ->
+                FamilyEntity(
+                    id = fam.id,
+                    familyId = fam.familyId.trim().take(40),
+                    name = fam.name.trim().take(100),
+                    fatherName = fam.fatherName.trim().take(100),
+                    address = fam.address.trim().take(200),
+                    phone = fam.phone?.trim()?.take(30)?.ifEmpty { null },
+                    createdAtMillis = fam.createdAtMillis,
+                    updatedAtMillis = fam.updatedAtMillis
+                )
+            }
+            val catEntities = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { cat ->
+                CategoryEntity(
+                    id = cat.id,
+                    name = cat.name.trim().take(80),
+                    colorHex = cat.colorHex.trim().take(9).ifEmpty { "#0F5C4D" },
+                    iconKey = cat.iconKey.trim().take(40).ifEmpty { "event" },
+                    createdAtMillis = cat.createdAtMillis,
+                    updatedAtMillis = cat.updatedAtMillis
+                )
+            }
+            val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
+                ActivityEntity(
+                    id = act.id,
+                    familyDocId = act.familyDocId?.takeIf { it.isNotBlank() },
+                    familyId = act.familyId.trim().take(40),
+                    name = act.name.trim().take(100),
+                    fatherName = act.fatherName.trim().take(100),
+                    address = act.address.trim().take(200),
+                    eventType = act.eventType.trim().take(80).ifEmpty { "شادی" },
+                    eventDetail = act.eventDetail.trim().take(250),
+                    eventDateMillis = act.eventDateMillis.coerceAtLeast(0L),
+                    direction = ActivityDirection.fromWire(act.direction).wireValue,
+                    homeItems = act.homeItems.trim().take(1000),
+                    cashAmount = act.cashAmount.coerceIn(0L, 1_000_000_000L),
+                    haarAmount = act.haarAmount.coerceIn(0L, 1_000_000_000L),
+                    salamiAmount = act.salamiAmount.coerceIn(0L, 1_000_000_000L),
+                    neondraAmount = act.neondraAmount.coerceIn(0L, 1_000_000_000L),
+                    reminderEnabled = act.reminderEnabled,
+                    reminderAtMillis = if (act.reminderEnabled) act.reminderAtMillis.coerceAtLeast(0L) else 0L,
+                    reminderMinutesBefore = act.reminderMinutesBefore.coerceIn(0L, 10080L),
+                    calendarSynced = act.calendarSynced,
+                    createdAtMillis = act.createdAtMillis,
+                    updatedAtMillis = act.updatedAtMillis
+                )
+            }
+            val evtEntities = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }.map { evt ->
+                EventEntity(
+                    id = evt.id,
+                    title = evt.title.trim().take(120),
+                    description = evt.description.trim().take(1000),
+                    eventDateMillis = evt.eventDateMillis.coerceAtLeast(0L),
+                    category = evt.category.trim().take(80).ifEmpty { "شادی" },
+                    location = evt.location.trim().take(200),
+                    familyDocId = evt.familyDocId?.takeIf { it.isNotBlank() },
+                    familyName = evt.familyName.trim().take(100),
+                    createdAtMillis = evt.createdAtMillis,
+                    updatedAtMillis = evt.updatedAtMillis
+                )
+            }
+
+            if (catEntities.isNotEmpty()) dao.upsertCategories(catEntities)
+            if (famEntities.isNotEmpty()) dao.upsertFamilies(famEntities)
+            if (actEntities.isNotEmpty()) dao.upsertActivities(actEntities)
+            if (evtEntities.isNotEmpty()) dao.upsertEvents(evtEntities)
+
+            Result.success(famEntities.size + catEntities.size + actEntities.size + evtEntities.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun replaceWithCloudBundle(
+        families: List<FamilyProfile>,
+        categories: List<ActivityCategory>,
+        activities: List<ActivityRecord>,
+        events: List<EventEntry>
+    ): Result<Int> {
+        return try {
+            val famEntities = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { fam ->
+                FamilyEntity(
+                    id = fam.id,
+                    familyId = fam.familyId.trim().take(40),
+                    name = fam.name.trim().take(100),
+                    fatherName = fam.fatherName.trim().take(100),
+                    address = fam.address.trim().take(200),
+                    phone = fam.phone?.trim()?.take(30)?.ifEmpty { null },
+                    createdAtMillis = fam.createdAtMillis,
+                    updatedAtMillis = fam.updatedAtMillis
+                )
+            }
+            val catEntities = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { cat ->
+                CategoryEntity(
+                    id = cat.id,
+                    name = cat.name.trim().take(80),
+                    colorHex = cat.colorHex.trim().take(9).ifEmpty { "#0F5C4D" },
+                    iconKey = cat.iconKey.trim().take(40).ifEmpty { "event" },
+                    createdAtMillis = cat.createdAtMillis,
+                    updatedAtMillis = cat.updatedAtMillis
+                )
+            }
+            val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
+                ActivityEntity(
+                    id = act.id,
+                    familyDocId = act.familyDocId?.takeIf { it.isNotBlank() },
+                    familyId = act.familyId.trim().take(40),
+                    name = act.name.trim().take(100),
+                    fatherName = act.fatherName.trim().take(100),
+                    address = act.address.trim().take(200),
+                    eventType = act.eventType.trim().take(80).ifEmpty { "شادی" },
+                    eventDetail = act.eventDetail.trim().take(250),
+                    eventDateMillis = act.eventDateMillis.coerceAtLeast(0L),
+                    direction = ActivityDirection.fromWire(act.direction).wireValue,
+                    homeItems = act.homeItems.trim().take(1000),
+                    cashAmount = act.cashAmount.coerceIn(0L, 1_000_000_000L),
+                    haarAmount = act.haarAmount.coerceIn(0L, 1_000_000_000L),
+                    salamiAmount = act.salamiAmount.coerceIn(0L, 1_000_000_000L),
+                    neondraAmount = act.neondraAmount.coerceIn(0L, 1_000_000_000L),
+                    reminderEnabled = act.reminderEnabled,
+                    reminderAtMillis = if (act.reminderEnabled) act.reminderAtMillis.coerceAtLeast(0L) else 0L,
+                    reminderMinutesBefore = act.reminderMinutesBefore.coerceIn(0L, 10080L),
+                    calendarSynced = act.calendarSynced,
+                    createdAtMillis = act.createdAtMillis,
+                    updatedAtMillis = act.updatedAtMillis
+                )
+            }
+            val evtEntities = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }.map { evt ->
+                EventEntity(
+                    id = evt.id,
+                    title = evt.title.trim().take(120),
+                    description = evt.description.trim().take(1000),
+                    eventDateMillis = evt.eventDateMillis.coerceAtLeast(0L),
+                    category = evt.category.trim().take(80).ifEmpty { "شادی" },
+                    location = evt.location.trim().take(200),
+                    familyDocId = evt.familyDocId?.takeIf { it.isNotBlank() },
+                    familyName = evt.familyName.trim().take(100),
+                    createdAtMillis = evt.createdAtMillis,
+                    updatedAtMillis = evt.updatedAtMillis
+                )
+            }
+
+            dao.replaceAllData(
+                families = famEntities,
+                categories = catEntities,
+                activities = actEntities,
+                events = evtEntities
+            )
+            Result.success(famEntities.size + catEntities.size + actEntities.size + evtEntities.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 }
