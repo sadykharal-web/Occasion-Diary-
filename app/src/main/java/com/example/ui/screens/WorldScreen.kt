@@ -23,9 +23,12 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,11 +37,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Home
@@ -49,6 +55,7 @@ import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,14 +65,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,10 +86,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.world.SavedWorldItem
+import com.example.world.WorldOfflineStorage
+import kotlinx.coroutines.launch
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -146,7 +161,7 @@ private fun disposeWebViewSafely(
 internal interface WorldWebViewCallbacks {
     fun onProgressChanged(newProgress: Int)
     fun onPageStarted(url: String?, canBack: Boolean, canForward: Boolean)
-    fun onPageFinished(url: String?, canBack: Boolean, canForward: Boolean)
+    fun onPageFinished(url: String?, title: String?, canBack: Boolean, canForward: Boolean)
     fun onMainFrameError(description: String)
     fun onSslConnectionError()
     fun onRendererGone(didCrash: Boolean)
@@ -163,6 +178,8 @@ class WorldWebViewHolder {
     internal var hasInitialLoadStarted: Boolean = false
         private set
     internal var lastUrl: String = WORLD_WEBSITE_URL
+        private set
+    internal var lastTitle: String = "Raizan World"
         private set
     internal var lastProgress: Int = 0
         private set
@@ -253,8 +270,13 @@ class WorldWebViewHolder {
                     if (!url.isNullOrBlank()) {
                         lastUrl = url
                     }
+                    val pageTitle = view?.title?.trim()?.takeIf { it.isNotEmpty() }
+                    if (pageTitle != null) {
+                        lastTitle = pageTitle
+                    }
                     activeCallbacks?.onPageFinished(
                         url = url,
+                        title = pageTitle,
                         canBack = view?.canGoBack() == true,
                         canForward = view?.canGoForward() == true
                     )
@@ -366,6 +388,7 @@ fun WorldScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val coroutineScope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var webViewGeneration by remember { mutableIntStateOf(0) }
     var crashRecoveryAttempts by remember { mutableIntStateOf(0) }
@@ -376,8 +399,62 @@ fun WorldScreen(
     var canGoBack by remember { mutableStateOf(webViewHolder.webView?.canGoBack() == true) }
     var canGoForward by remember { mutableStateOf(webViewHolder.webView?.canGoForward() == true) }
     var currentUrl by remember { mutableStateOf(webViewHolder.lastUrl.ifBlank { WORLD_WEBSITE_URL }) }
+    var currentPageTitle by remember { mutableStateOf(webViewHolder.lastTitle.ifBlank { "Raizan World" }) }
     var hasError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    var showSavedLibrary by rememberSaveable { mutableStateOf(false) }
+    var activeOfflineItemId by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedItems by remember { mutableStateOf<List<SavedWorldItem>>(emptyList()) }
+    var isLoadingSaved by remember { mutableStateOf(true) }
+    var showSaveOfflineDialog by remember { mutableStateOf(false) }
+    var isSavingOffline by remember { mutableStateOf(false) }
+    var offlineBannerMessage by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        isLoadingSaved = true
+        savedItems = WorldOfflineStorage.loadOrSeedSavedItems(context)
+        isLoadingSaved = false
+    }
+
+    val activeOfflineItem = remember(savedItems, activeOfflineItemId) {
+        activeOfflineItemId?.let { id -> savedItems.firstOrNull { it.id == id } }
+    }
+
+    if (showSaveOfflineDialog) {
+        SaveCurrentWorldPageDialog(
+            initialTitle = currentPageTitle,
+            currentUrl = currentUrl,
+            isSaving = isSavingOffline,
+            onDismiss = { showSaveOfflineDialog = false },
+            onConfirmSave = { chosenTitle, chosenType ->
+                val activeWebView = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                if (activeWebView == null || rendererCrashed) {
+                    showSaveOfflineDialog = false
+                    offlineBannerMessage = "Load the webpage first before saving offline."
+                    return@SaveCurrentWorldPageDialog
+                }
+                isSavingOffline = true
+                coroutineScope.launch {
+                    val result = WorldOfflineStorage.saveWebViewOffline(
+                        context = context,
+                        webView = activeWebView,
+                        title = chosenTitle,
+                        sourceUrl = currentUrl,
+                        type = chosenType
+                    )
+                    isSavingOffline = false
+                    showSaveOfflineDialog = false
+                    result.onSuccess { saved ->
+                        savedItems = WorldOfflineStorage.loadOrSeedSavedItems(context)
+                        offlineBannerMessage = "Saved \"${saved.title}\" locally to device."
+                    }.onFailure { err ->
+                        offlineBannerMessage = err.localizedMessage ?: "Could not save page offline."
+                    }
+                }
+            }
+        )
+    }
 
     DisposableEffect(lifecycleOwner, webViewHolder) {
         val observer = LifecycleEventObserver { _, event ->
@@ -406,12 +483,29 @@ fun WorldScreen(
         }
     }
 
-    BackHandler(enabled = isFullScreen || (canGoBack && !rendererCrashed)) {
-        if (isFullScreen) {
-            onToggleFullScreen(false)
-        } else {
-            webViewHolder.webView?.goBack()
+    BackHandler(
+        enabled = isFullScreen || activeOfflineItem != null || showSavedLibrary || (canGoBack && !rendererCrashed)
+    ) {
+        when {
+            isFullScreen -> onToggleFullScreen(false)
+            activeOfflineItem != null -> activeOfflineItemId = null
+            showSavedLibrary -> showSavedLibrary = false
+            else -> webViewHolder.webView?.goBack()
         }
+    }
+
+    if (activeOfflineItem != null) {
+        OfflineWorldViewer(
+            item = activeOfflineItem,
+            isFullScreen = isFullScreen,
+            onToggleFullScreen = onToggleFullScreen,
+            onCloseViewer = {
+                onToggleFullScreen(false)
+                activeOfflineItemId = null
+            },
+            modifier = modifier
+        )
+        return
     }
 
     Column(
@@ -428,14 +522,13 @@ fun WorldScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.weight(1f)
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Public,
@@ -452,85 +545,219 @@ fun WorldScreen(
                         )
                     }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { webViewHolder.webView?.goBack() },
-                            enabled = canGoBack && !rendererCrashed,
-                            modifier = Modifier.testTag("world_back_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back"
-                            )
-                        }
-                        IconButton(
-                            onClick = { webViewHolder.webView?.goForward() },
-                            enabled = canGoForward && !rendererCrashed,
-                            modifier = Modifier.testTag("world_forward_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Forward"
-                            )
-                        }
-                        IconButton(
-                            onClick = {
-                                hasError = false
-                                errorMessage = null
-                                currentUrl = WORLD_WEBSITE_URL
-                                val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
-                                if (rendererCrashed || active == null) {
-                                    rendererCrashed = false
-                                    crashRecoveryAttempts = 0
-                                    pendingLoadUrl = WORLD_WEBSITE_URL
-                                    webViewHolder.invalidateForRetry()
-                                    webViewGeneration++
-                                } else {
-                                    active.loadUrl(WORLD_WEBSITE_URL)
-                                }
+                    FilledTonalButton(
+                        onClick = {
+                            offlineBannerMessage = null
+                            showSavedLibrary = !showSavedLibrary
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .height(40.dp)
+                            .testTag("world_saved_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bookmarks,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (showSavedLibrary) {
+                                "Browser"
+                            } else if (savedItems.isNotEmpty()) {
+                                "Saved (${savedItems.size})"
+                            } else {
+                                "Saved"
                             },
-                            modifier = Modifier.testTag("world_home_button")
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+
+                    if (!showSavedLibrary) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .horizontalScroll(rememberScrollState()),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.End
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Home,
-                                contentDescription = "Website Home",
-                                tint = MaterialTheme.colorScheme.primary
-                            )
+                            IconButton(
+                                onClick = { showSaveOfflineDialog = true },
+                                enabled = !rendererCrashed && !hasError,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_save_offline_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.BookmarkAdd,
+                                    contentDescription = "Save page offline",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = { webViewHolder.webView?.goBack() },
+                                enabled = canGoBack && !rendererCrashed,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_back_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Back"
+                                )
+                            }
+                            IconButton(
+                                onClick = { webViewHolder.webView?.goForward() },
+                                enabled = canGoForward && !rendererCrashed,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_forward_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Forward"
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    hasError = false
+                                    errorMessage = null
+                                    currentUrl = WORLD_WEBSITE_URL
+                                    val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                                    if (rendererCrashed || active == null) {
+                                        rendererCrashed = false
+                                        crashRecoveryAttempts = 0
+                                        pendingLoadUrl = WORLD_WEBSITE_URL
+                                        webViewHolder.invalidateForRetry()
+                                        webViewGeneration++
+                                    } else {
+                                        active.loadUrl(WORLD_WEBSITE_URL)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_home_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = "Website Home",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    hasError = false
+                                    errorMessage = null
+                                    val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                                    if (rendererCrashed || active == null) {
+                                        rendererCrashed = false
+                                        crashRecoveryAttempts = 0
+                                        pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
+                                        webViewHolder.invalidateForRetry()
+                                        webViewGeneration++
+                                    } else {
+                                        active.reload()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_refresh_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = "Refresh"
+                                )
+                            }
+                            IconButton(
+                                onClick = { onToggleFullScreen(true) },
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("world_fullscreen_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Fullscreen,
+                                    contentDescription = "Full screen"
+                                )
+                            }
                         }
-                        IconButton(
-                            onClick = {
-                                hasError = false
-                                errorMessage = null
-                                val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
-                                if (rendererCrashed || active == null) {
-                                    rendererCrashed = false
-                                    crashRecoveryAttempts = 0
-                                    pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
-                                    webViewHolder.invalidateForRetry()
-                                    webViewGeneration++
-                                } else {
-                                    active.reload()
-                                }
-                            },
-                            modifier = Modifier.testTag("world_refresh_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Refresh"
-                            )
-                        }
-                        IconButton(
-                            onClick = { onToggleFullScreen(true) },
-                            modifier = Modifier.testTag("world_fullscreen_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Fullscreen,
-                                contentDescription = "Full screen"
-                            )
-                        }
+                    } else {
+                        Spacer(modifier = Modifier.weight(1f))
                     }
                 }
             }
+        }
+
+        offlineBannerMessage?.let { msg ->
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "Dismiss",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .minimumInteractiveComponentSize()
+                            .clickable { offlineBannerMessage = null }
+                    )
+                }
+            }
+        }
+
+        if (showSavedLibrary) {
+            WorldSavedLibraryView(
+                items = savedItems,
+                isLoading = isLoadingSaved,
+                onOpenItem = { selected ->
+                    activeOfflineItemId = selected.id
+                },
+                onDeleteItem = { item ->
+                    coroutineScope.launch {
+                        savedItems = WorldOfflineStorage.deleteSavedItem(context, item.id)
+                        offlineBannerMessage = "Removed \"${item.title}\" from device."
+                    }
+                },
+                onAddCustomReadingNote = { title, body ->
+                    coroutineScope.launch {
+                        val res = WorldOfflineStorage.saveCustomReadingPage(context, title, body)
+                        res.onSuccess { saved ->
+                            savedItems = WorldOfflineStorage.loadOrSeedSavedItems(context)
+                            offlineBannerMessage = "Saved \"${saved.title}\" for offline reading."
+                        }.onFailure { err ->
+                            offlineBannerMessage = err.localizedMessage ?: "Unable to save note."
+                        }
+                    }
+                },
+                onRestoreStarterPack = {
+                    coroutineScope.launch {
+                        savedItems = WorldOfflineStorage.restoreStarterPack(context)
+                        offlineBannerMessage = "Offline reading pages & games restored on device."
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+            return
         }
 
         if (progress in 1..99 && !rendererCrashed) {
@@ -580,11 +807,13 @@ fun WorldScreen(
 
                                 override fun onPageFinished(
                                     url: String?,
+                                    title: String?,
                                     canBack: Boolean,
                                     canForward: Boolean
                                 ) {
                                     progress = 100
                                     if (!url.isNullOrBlank()) currentUrl = url
+                                    if (!title.isNullOrBlank()) currentPageTitle = title
                                     canGoBack = canBack
                                     canGoForward = canForward
                                 }
@@ -618,7 +847,7 @@ fun WorldScreen(
                                         } else {
                                             rendererCrashed = true
                                             hasError = true
-                                            errorMessage = "The webpage renderer stopped responding on this device. You can retry or open raizan.gamer.free in your browser."
+                                            errorMessage = "The webpage renderer stopped responding on this device. You can retry, open Saved offline items, or open raizan.gamer.free in your browser."
                                         }
                                     }
                                 }
@@ -683,7 +912,7 @@ fun WorldScreen(
                                 textAlign = TextAlign.Center
                             )
                             Text(
-                                text = errorMessage ?: "Check your internet connection and try again.",
+                                text = errorMessage ?: "Check your internet connection or open your Saved offline reading pages and games.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -722,24 +951,39 @@ fun WorldScreen(
                                     Text("Retry")
                                 }
                                 OutlinedButton(
-                                    onClick = {
-                                        runCatching {
-                                            context.startActivity(
-                                                Intent(Intent.ACTION_VIEW, Uri.parse(WORLD_WEBSITE_URL))
-                                            )
-                                        }
-                                    },
+                                    onClick = { showSavedLibrary = true },
                                     shape = RoundedCornerShape(14.dp),
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("world_error_open_saved_button")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.OpenInBrowser,
+                                        imageVector = Icons.Rounded.Bookmarks,
                                         contentDescription = null,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Browser")
+                                    Text("Saved")
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(WORLD_WEBSITE_URL))
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInBrowser,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Open in Browser")
                             }
                         }
                     }
