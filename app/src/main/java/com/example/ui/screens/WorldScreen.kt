@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
@@ -8,6 +9,7 @@ import android.net.http.SslError
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -18,6 +20,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.annotation.RequiresApi
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +60,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,15 +87,52 @@ const val WORLD_WEBSITE_URL = "https://raizan.gamer.free"
 private val disposedWebViews: MutableSet<WebView> =
     Collections.newSetFromMap(WeakHashMap())
 
+internal fun isRunningOnEmulator(): Boolean {
+    val fingerprint = Build.FINGERPRINT.orEmpty().lowercase()
+    val model = Build.MODEL.orEmpty().lowercase()
+    val manufacturer = Build.MANUFACTURER.orEmpty().lowercase()
+    val brand = Build.BRAND.orEmpty().lowercase()
+    val device = Build.DEVICE.orEmpty().lowercase()
+    val product = Build.PRODUCT.orEmpty().lowercase()
+    val hardware = Build.HARDWARE.orEmpty().lowercase()
+    val board = Build.BOARD.orEmpty().lowercase()
+    val qemu = runCatching {
+        val sp = Class.forName("android.os.SystemProperties")
+        sp.getMethod("get", String::class.java).invoke(null, "ro.kernel.qemu") as? String
+    }.getOrNull()
+    return qemu == "1" ||
+        fingerprint.startsWith("generic") ||
+        fingerprint.startsWith("unknown") ||
+        fingerprint.contains("emulator") ||
+        fingerprint.contains("sdk_gphone") ||
+        model.contains("google_sdk") ||
+        model.contains("emulator") ||
+        model.contains("android sdk built for") ||
+        manufacturer.contains("genymotion") ||
+        (brand.startsWith("generic") && device.startsWith("generic")) ||
+        product.contains("sdk") ||
+        product.contains("emulator") ||
+        product.contains("vbox") ||
+        hardware.contains("goldfish") ||
+        hardware.contains("ranchu") ||
+        hardware.contains("cutf") ||
+        hardware.contains("vsoc") ||
+        board.contains("goldfish") ||
+        board.contains("cutf")
+}
+
 private fun disposeWebViewSafely(
     webView: WebView,
-    detachFromParent: Boolean = true
+    detachFromParent: Boolean = true,
+    loadBlankBeforeDestroy: Boolean = false
 ) {
     if (!disposedWebViews.add(webView)) return
     runCatching {
         webView.stopLoading()
         webView.webChromeClient = null
-        webView.webViewClient = WebViewClient()
+        if (loadBlankBeforeDestroy) {
+            webView.loadUrl("about:blank")
+        }
         webView.onPause()
         webView.clearHistory()
         if (detachFromParent) {
@@ -102,35 +143,248 @@ private fun disposeWebViewSafely(
     }
 }
 
+internal interface WorldWebViewCallbacks {
+    fun onProgressChanged(newProgress: Int)
+    fun onPageStarted(url: String?, canBack: Boolean, canForward: Boolean)
+    fun onPageFinished(url: String?, canBack: Boolean, canForward: Boolean)
+    fun onMainFrameError(description: String)
+    fun onSslConnectionError()
+    fun onRendererGone(didCrash: Boolean)
+}
+
+/**
+ * Retains a single WebView across Compose navigation tab switches so Chromium's
+ * renderer process is not torn down and respawned every time the user switches tabs.
+ */
+@Stable
+class WorldWebViewHolder {
+    internal var webView: WebView? = null
+        private set
+    internal var hasInitialLoadStarted: Boolean = false
+        private set
+    internal var lastUrl: String = WORLD_WEBSITE_URL
+        private set
+    internal var lastProgress: Int = 0
+        private set
+
+    private var activeOwnerToken: Any? = null
+    private var activeCallbacks: WorldWebViewCallbacks? = null
+    private var forceSoftwareLayerNext: Boolean = isRunningOnEmulator()
+
+    @SuppressLint("SetJavaScriptEnabled")
+    internal fun attachOrCreateWebView(
+        context: Context,
+        ownerToken: Any,
+        callbacks: WorldWebViewCallbacks,
+        initialUrl: String
+    ): WebView {
+        activeOwnerToken = ownerToken
+        activeCallbacks = callbacks
+
+        val existing = webView?.takeUnless { disposedWebViews.contains(it) }
+        if (existing != null) {
+            (existing.parent as? ViewGroup)?.removeView(existing)
+            return existing
+        }
+
+        val created = WebView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            // Software rendering avoids SwiftShader / virtual-GPU SurfaceControl crashes
+            // (aw_browser_terminator code -1) inside cloud Android emulators.
+            if (forceSoftwareLayerNext || isRunningOnEmulator()) {
+                setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            }
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                databaseEnabled = false
+                setGeolocationEnabled(false)
+                loadWithOverviewMode = true
+                useWideViewPort = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                setSupportZoom(true)
+                mediaPlaybackRequiresUserGesture = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                cacheMode = WebSettings.LOAD_DEFAULT
+                allowFileAccess = false
+                allowContentAccess = true
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    offscreenPreRaster = false
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    safeBrowsingEnabled = false
+                }
+            }
+            runCatching {
+                CookieManager.getInstance().setAcceptCookie(true)
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            }
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    lastProgress = newProgress
+                    activeCallbacks?.onProgressChanged(newProgress)
+                }
+            }
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: Bitmap?
+                ) {
+                    if (!url.isNullOrBlank()) {
+                        lastUrl = url
+                    }
+                    activeCallbacks?.onPageStarted(
+                        url = url,
+                        canBack = view?.canGoBack() == true,
+                        canForward = view?.canGoForward() == true
+                    )
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    lastProgress = 100
+                    if (!url.isNullOrBlank()) {
+                        lastUrl = url
+                    }
+                    activeCallbacks?.onPageFinished(
+                        url = url,
+                        canBack = view?.canGoBack() == true,
+                        canForward = view?.canGoForward() == true
+                    )
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val target = request?.url?.toString().orEmpty()
+                    if (target.startsWith("http://") || target.startsWith("https://")) {
+                        return false
+                    }
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, request?.url))
+                    }
+                    return true
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val desc = error?.description?.toString().orEmpty()
+                        // JS cookie redirects (e.g. aes.js -> ?i=1) can briefly emit ERR_ABORTED
+                        // for the superseded request while loading the redirected page.
+                        if (desc.contains("ERR_ABORTED", ignoreCase = true)) {
+                            return
+                        }
+                        activeCallbacks?.onMainFrameError(
+                            desc.takeIf { it.isNotBlank() } ?: "Unable to load raizan.gamer.free"
+                        )
+                    }
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    handler?.cancel()
+                    activeCallbacks?.onSslConnectionError()
+                }
+
+                @RequiresApi(Build.VERSION_CODES.O)
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    forceSoftwareLayerNext = true
+                    if (webView === view) {
+                        webView = null
+                        hasInitialLoadStarted = false
+                    }
+                    view?.let { disposeWebViewSafely(it, detachFromParent = true) }
+                    activeCallbacks?.onRendererGone(didCrash = detail?.didCrash() == true)
+                    return true
+                }
+            }
+        }
+        webView = created
+        hasInitialLoadStarted = true
+        lastUrl = initialUrl.ifBlank { WORLD_WEBSITE_URL }
+        created.post {
+            if (webView === created && !disposedWebViews.contains(created)) {
+                created.loadUrl(lastUrl)
+            }
+        }
+        return created
+    }
+
+    internal fun detachFromContainer(container: ViewGroup) {
+        val current = webView
+        if (current != null && current.parent === container) {
+            current.onPause()
+            container.removeView(current)
+        }
+        if (activeOwnerToken === container) {
+            activeOwnerToken = null
+            activeCallbacks = null
+        }
+    }
+
+    internal fun invalidateForRetry() {
+        forceSoftwareLayerNext = true
+        webView?.let { disposeWebViewSafely(it, detachFromParent = true) }
+        webView = null
+        hasInitialLoadStarted = false
+    }
+
+    fun destroyPermanently() {
+        activeOwnerToken = null
+        activeCallbacks = null
+        webView?.let { disposeWebViewSafely(it, detachFromParent = true, loadBlankBeforeDestroy = true) }
+        webView = null
+        hasInitialLoadStarted = false
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun WorldScreen(
     isFullScreen: Boolean = false,
     onToggleFullScreen: (Boolean) -> Unit = {},
+    webViewHolder: WorldWebViewHolder = remember { WorldWebViewHolder() },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var webViewGeneration by remember { mutableIntStateOf(0) }
     var crashRecoveryAttempts by remember { mutableIntStateOf(0) }
     var rendererCrashed by remember { mutableStateOf(false) }
     var pendingRecoveryOnResume by remember { mutableStateOf(false) }
-    var pendingLoadUrl by remember { mutableStateOf(WORLD_WEBSITE_URL) }
-    var progress by remember { mutableIntStateOf(0) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var currentUrl by remember { mutableStateOf(WORLD_WEBSITE_URL) }
+    var pendingLoadUrl by remember { mutableStateOf(webViewHolder.lastUrl.ifBlank { WORLD_WEBSITE_URL }) }
+    var progress by remember { mutableIntStateOf(webViewHolder.lastProgress) }
+    var canGoBack by remember { mutableStateOf(webViewHolder.webView?.canGoBack() == true) }
+    var canGoForward by remember { mutableStateOf(webViewHolder.webView?.canGoForward() == true) }
+    var currentUrl by remember { mutableStateOf(webViewHolder.lastUrl.ifBlank { WORLD_WEBSITE_URL }) }
     var hasError by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var triedHttpFallback by remember { mutableStateOf(false) }
 
-    DisposableEffect(lifecycleOwner, webViewRef) {
+    DisposableEffect(lifecycleOwner, webViewHolder) {
         val observer = LifecycleEventObserver { _, event ->
+            val current = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
             when (event) {
                 Lifecycle.Event.ON_RESUME -> {
-                    webViewRef?.onResume()
+                    current?.onResume()
                     if (pendingRecoveryOnResume) {
                         pendingRecoveryOnResume = false
                         rendererCrashed = false
@@ -141,7 +395,7 @@ fun WorldScreen(
                     }
                 }
                 Lifecycle.Event.ON_PAUSE -> {
-                    webViewRef?.onPause()
+                    current?.onPause()
                 }
                 else -> Unit
             }
@@ -156,7 +410,7 @@ fun WorldScreen(
         if (isFullScreen) {
             onToggleFullScreen(false)
         } else {
-            webViewRef?.goBack()
+            webViewHolder.webView?.goBack()
         }
     }
 
@@ -200,7 +454,7 @@ fun WorldScreen(
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
-                            onClick = { webViewRef?.goBack() },
+                            onClick = { webViewHolder.webView?.goBack() },
                             enabled = canGoBack && !rendererCrashed,
                             modifier = Modifier.testTag("world_back_button")
                         ) {
@@ -210,7 +464,7 @@ fun WorldScreen(
                             )
                         }
                         IconButton(
-                            onClick = { webViewRef?.goForward() },
+                            onClick = { webViewHolder.webView?.goForward() },
                             enabled = canGoForward && !rendererCrashed,
                             modifier = Modifier.testTag("world_forward_button")
                         ) {
@@ -223,15 +477,16 @@ fun WorldScreen(
                             onClick = {
                                 hasError = false
                                 errorMessage = null
-                                triedHttpFallback = false
                                 currentUrl = WORLD_WEBSITE_URL
-                                if (rendererCrashed || webViewRef == null) {
+                                val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                                if (rendererCrashed || active == null) {
                                     rendererCrashed = false
                                     crashRecoveryAttempts = 0
                                     pendingLoadUrl = WORLD_WEBSITE_URL
+                                    webViewHolder.invalidateForRetry()
                                     webViewGeneration++
                                 } else {
-                                    webViewRef?.loadUrl(WORLD_WEBSITE_URL)
+                                    active.loadUrl(WORLD_WEBSITE_URL)
                                 }
                             },
                             modifier = Modifier.testTag("world_home_button")
@@ -246,14 +501,15 @@ fun WorldScreen(
                             onClick = {
                                 hasError = false
                                 errorMessage = null
-                                if (rendererCrashed || webViewRef == null) {
+                                val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                                if (rendererCrashed || active == null) {
                                     rendererCrashed = false
                                     crashRecoveryAttempts = 0
-                                    triedHttpFallback = false
                                     pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
+                                    webViewHolder.invalidateForRetry()
                                     webViewGeneration++
                                 } else {
-                                    webViewRef?.reload()
+                                    active.reload()
                                 }
                             },
                             modifier = Modifier.testTag("world_refresh_button")
@@ -299,162 +555,96 @@ fun WorldScreen(
                             .fillMaxSize()
                             .testTag("world_webview"),
                         factory = { ctx ->
-                            WebView(ctx).apply {
+                            val container = FrameLayout(ctx).apply {
                                 layoutParams = ViewGroup.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.MATCH_PARENT
                                 )
-                                settings.apply {
-                                    javaScriptEnabled = true
-                                    domStorageEnabled = true
-                                    databaseEnabled = true
-                                    loadWithOverviewMode = true
-                                    useWideViewPort = true
-                                    builtInZoomControls = true
-                                    displayZoomControls = false
-                                    setSupportZoom(true)
-                                    mediaPlaybackRequiresUserGesture = true
-                                    mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                    cacheMode = WebSettings.LOAD_DEFAULT
-                                    allowFileAccess = false
-                                    allowContentAccess = true
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                        offscreenPreRaster = false
-                                    }
-                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                        safeBrowsingEnabled = false
-                                    }
+                            }
+                            val callbacks = object : WorldWebViewCallbacks {
+                                override fun onProgressChanged(newProgress: Int) {
+                                    progress = newProgress
                                 }
-                                runCatching {
-                                    CookieManager.getInstance().setAcceptCookie(true)
-                                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                                }
-                                webChromeClient = object : WebChromeClient() {
-                                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                        progress = newProgress
-                                    }
-                                }
-                                webViewClient = object : WebViewClient() {
-                                    override fun onPageStarted(
-                                        view: WebView?,
-                                        url: String?,
-                                        favicon: Bitmap?
-                                    ) {
-                                        hasError = false
-                                        errorMessage = null
-                                        if (!url.isNullOrBlank()) currentUrl = url
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                    }
 
-                                    override fun onPageFinished(view: WebView?, url: String?) {
+                                override fun onPageStarted(
+                                    url: String?,
+                                    canBack: Boolean,
+                                    canForward: Boolean
+                                ) {
+                                    hasError = false
+                                    errorMessage = null
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    canGoBack = canBack
+                                    canGoForward = canForward
+                                }
+
+                                override fun onPageFinished(
+                                    url: String?,
+                                    canBack: Boolean,
+                                    canForward: Boolean
+                                ) {
+                                    progress = 100
+                                    if (!url.isNullOrBlank()) currentUrl = url
+                                    canGoBack = canBack
+                                    canGoForward = canForward
+                                }
+
+                                override fun onMainFrameError(description: String) {
+                                    hasError = true
+                                    errorMessage = description
+                                }
+
+                                override fun onSslConnectionError() {
+                                    hasError = true
+                                    errorMessage = "Unable to connect securely to raizan.gamer.free"
+                                }
+
+                                override fun onRendererGone(didCrash: Boolean) {
+                                    mainHandler.post {
                                         progress = 100
-                                        if (!url.isNullOrBlank()) currentUrl = url
-                                        canGoBack = view?.canGoBack() == true
-                                        canGoForward = view?.canGoForward() == true
-                                    }
-
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val target = request?.url?.toString().orEmpty()
-                                        if (target.startsWith("http://") || target.startsWith("https://")) {
-                                            return false
-                                        }
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, request?.url))
-                                        }
-                                        return true
-                                    }
-
-                                    override fun onReceivedError(
-                                        view: WebView?,
-                                        request: WebResourceRequest?,
-                                        error: WebResourceError?
-                                    ) {
-                                        if (request?.isForMainFrame == true) {
-                                            val failingUrl = request.url?.toString().orEmpty()
-                                            if (!triedHttpFallback && failingUrl.startsWith("https://")) {
-                                                triedHttpFallback = true
-                                                val fallbackUrl = failingUrl.replaceFirst("https://", "http://")
-                                                view?.post { view.loadUrl(fallbackUrl) }
-                                                return
-                                            }
+                                        canGoBack = false
+                                        canGoForward = false
+                                        val isForeground = lifecycleOwner.lifecycle.currentState
+                                            .isAtLeast(Lifecycle.State.RESUMED)
+                                        if (!isForeground) {
+                                            pendingRecoveryOnResume = true
+                                            rendererCrashed = true
+                                        } else if (!didCrash && crashRecoveryAttempts < 1) {
+                                            crashRecoveryAttempts++
+                                            hasError = false
+                                            errorMessage = null
+                                            pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
+                                            webViewGeneration++
+                                        } else {
+                                            rendererCrashed = true
                                             hasError = true
-                                            errorMessage = error?.description?.toString()
-                                                ?.takeIf { it.isNotBlank() }
-                                                ?: "Unable to load raizan.gamer.free"
+                                            errorMessage = "The webpage renderer stopped responding on this device. You can retry or open raizan.gamer.free in your browser."
                                         }
-                                    }
-
-                                    override fun onReceivedSslError(
-                                        view: WebView?,
-                                        handler: SslErrorHandler?,
-                                        error: SslError?
-                                    ) {
-                                        handler?.cancel()
-                                        val failingUrl = error?.url.orEmpty()
-                                        if (!triedHttpFallback && failingUrl.startsWith("https://")) {
-                                            triedHttpFallback = true
-                                            val fallbackUrl = failingUrl.replaceFirst("https://", "http://")
-                                            view?.post { view.loadUrl(fallbackUrl) }
-                                            return
-                                        }
-                                        hasError = true
-                                        errorMessage = "Unable to connect securely to raizan.gamer.free"
-                                    }
-
-                                    @RequiresApi(Build.VERSION_CODES.O)
-                                    override fun onRenderProcessGone(
-                                        view: WebView?,
-                                        detail: RenderProcessGoneDetail?
-                                    ): Boolean {
-                                        if (webViewRef === view) {
-                                            webViewRef = null
-                                        }
-                                        view?.let { disposeWebViewSafely(it, detachFromParent = true) }
-                                        mainHandler.post {
-                                            progress = 100
-                                            canGoBack = false
-                                            canGoForward = false
-                                            val isForeground = lifecycleOwner.lifecycle.currentState
-                                                .isAtLeast(Lifecycle.State.RESUMED)
-                                            if (!isForeground) {
-                                                pendingRecoveryOnResume = true
-                                                rendererCrashed = true
-                                            } else if (detail?.didCrash() == false && crashRecoveryAttempts < 1) {
-                                                crashRecoveryAttempts++
-                                                hasError = false
-                                                errorMessage = null
-                                                pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
-                                                webViewGeneration++
-                                            } else {
-                                                rendererCrashed = true
-                                                hasError = true
-                                                errorMessage = "The webpage renderer stopped responding on this device. You can retry or open raizan.gamer.free in your browser."
-                                            }
-                                        }
-                                        return true
-                                    }
-                                }
-                                webViewRef = this
-                                val targetUrl = pendingLoadUrl
-                                post {
-                                    if (webViewRef === this && !disposedWebViews.contains(this)) {
-                                        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-                                            onResume()
-                                        }
-                                        loadUrl(targetUrl)
                                     }
                                 }
                             }
+                            val webView = webViewHolder.attachOrCreateWebView(
+                                context = ctx,
+                                ownerToken = container,
+                                callbacks = callbacks,
+                                initialUrl = pendingLoadUrl
+                            )
+                            container.addView(
+                                webView,
+                                FrameLayout.LayoutParams(
+                                    FrameLayout.LayoutParams.MATCH_PARENT,
+                                    FrameLayout.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                                webView.onResume()
+                            }
+                            canGoBack = webView.canGoBack()
+                            canGoForward = webView.canGoForward()
+                            container
                         },
-                        onRelease = { view ->
-                            if (webViewRef === view) {
-                                webViewRef = null
-                            }
-                            disposeWebViewSafely(view, detachFromParent = true)
+                        onRelease = { container ->
+                            webViewHolder.detachFromContainer(container)
                         }
                     )
                 }
@@ -506,14 +696,16 @@ fun WorldScreen(
                                     onClick = {
                                         hasError = false
                                         errorMessage = null
-                                        triedHttpFallback = false
-                                        if (rendererCrashed || webViewRef == null) {
+                                        val active = webViewHolder.webView
+                                            ?.takeUnless { disposedWebViews.contains(it) }
+                                        if (rendererCrashed || active == null) {
                                             rendererCrashed = false
                                             crashRecoveryAttempts = 0
                                             pendingLoadUrl = WORLD_WEBSITE_URL
+                                            webViewHolder.invalidateForRetry()
                                             webViewGeneration++
                                         } else {
-                                            webViewRef?.loadUrl(WORLD_WEBSITE_URL)
+                                            active.loadUrl(WORLD_WEBSITE_URL)
                                         }
                                     },
                                     shape = RoundedCornerShape(14.dp),

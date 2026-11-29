@@ -38,6 +38,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,7 @@ import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.WorldScreen
+import com.example.ui.screens.WorldWebViewHolder
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemePreferences
 import com.example.ui.viewmodel.LedgerViewModel
@@ -241,6 +243,12 @@ fun OccasionDiaryAppShell(
     var prefilledQuickNeondraEventName by remember { mutableStateOf<String?>(null) }
     var prefilledQuickNeondraEventType by remember { mutableStateOf<String?>(null) }
     var isWorldFullScreen by remember { mutableStateOf(false) }
+    val worldWebViewHolder = remember { WorldWebViewHolder() }
+    DisposableEffect(worldWebViewHolder) {
+        onDispose {
+            worldWebViewHolder.destroyPermanently()
+        }
+    }
 
     LaunchedEffect(currentRoute) {
         if (currentRoute != ROUTE_WORLD) {
@@ -525,7 +533,8 @@ fun OccasionDiaryAppShell(
                     composable(ROUTE_WORLD) {
                         WorldScreen(
                             isFullScreen = isWorldFullScreen,
-                            onToggleFullScreen = { isWorldFullScreen = it }
+                            onToggleFullScreen = { isWorldFullScreen = it },
+                            webViewHolder = worldWebViewHolder
                         )
                     }
 
