@@ -1185,5 +1185,152 @@ class LedgerLogicTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `FamilyIdentityMatcher planFamilyDeduplication merges exact duplicates and keeps distinct families separate`() {
+        val f1Keep = FamilyProfile(
+            id = "fam_local_1",
+            familyId = "1",
+            name = "Ali Raza",
+            fatherName = "Muhammad Ramzan",
+            address = "Kot Ramzan",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L
+        )
+        val f1Dup = FamilyProfile(
+            id = "fam_cloud_dup_1",
+            familyId = "1",
+            name = "  ali   raza ",
+            fatherName = "muhammad ramzan",
+            address = "kot ramzan",
+            phone = "03001112233",
+            createdAtMillis = 1500L,
+            updatedAtMillis = 3000L
+        )
+        val fDistinctFather = FamilyProfile(
+            id = "fam_2",
+            familyId = "2",
+            name = "Ali Raza",
+            fatherName = "Ghulam Rasool",
+            address = "Kot Ramzan"
+        )
+        val fDistinctAddress = FamilyProfile(
+            id = "fam_3",
+            familyId = "3",
+            name = "Ali Raza",
+            fatherName = "Muhammad Ramzan",
+            address = "Lahore"
+        )
+
+        val activities = listOf(
+            ActivityRecord(id = "a1", familyDocId = "fam_local_1", familyId = "1", name = "Ali Raza", neondraAmount = 5000L),
+            ActivityRecord(id = "a2", familyDocId = "fam_cloud_dup_1", familyId = "1", name = "Ali Raza", neondraAmount = 7000L)
+        )
+        val events = listOf(
+            EventEntry(id = "e1", title = "Nikah", familyDocId = "fam_cloud_dup_1", familyName = "Ali Raza")
+        )
+
+        val plan = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = listOf(f1Keep, f1Dup, fDistinctFather, fDistinctAddress),
+            activities = activities,
+            events = events,
+            preferredIds = setOf("fam_local_1")
+        )
+
+        assertEquals(3, plan.canonicalFamilies.size)
+        assertEquals(listOf("fam_cloud_dup_1"), plan.duplicateIdsToDelete)
+        assertEquals("fam_local_1", plan.duplicateIdToKeeperId["fam_cloud_dup_1"])
+        val mergedAli = plan.canonicalFamilies.first { it.id == "fam_local_1" }
+        assertEquals("03001112233", mergedAli.phone)
+        assertEquals(1, plan.updatedActivities.size)
+        assertEquals("fam_local_1", plan.updatedActivities.first().familyDocId)
+        assertEquals(1, plan.updatedEvents.size)
+        assertEquals("fam_local_1", plan.updatedEvents.first().familyDocId)
+    }
+
+    @Test
+    fun `CloudSyncMappers prevents duplicating families across different UUIDs and cleans existing cloud duplicates`() {
+        // Case 1: Same families & activities restored with different local UUIDs -> zero pushes, zero pulls, clean ID remaps
+        val localFam = FamilyProfile(
+            id = "local_uuid_1",
+            familyId = "7",
+            name = "Rajab Ali",
+            fatherName = "Ramzan",
+            address = "Kot Ramzan",
+            updatedAtMillis = 2000L
+        )
+        val cloudFam = FamilyProfile(
+            id = "cloud_uuid_1",
+            familyId = "7",
+            name = "Rajab Ali",
+            fatherName = "Ramzan",
+            address = "Kot Ramzan",
+            updatedAtMillis = 2000L
+        )
+        val localAct = ActivityRecord(
+            id = "local_act_1",
+            familyDocId = "local_uuid_1",
+            familyId = "7",
+            name = "Rajab Ali",
+            fatherName = "Ramzan",
+            address = "Kot Ramzan",
+            eventDateMillis = 1764000000000L,
+            direction = "IN",
+            neondraAmount = 5000L,
+            updatedAtMillis = 2000L
+        )
+        val cloudAct = localAct.copy(
+            id = "cloud_act_1",
+            familyDocId = "cloud_uuid_1"
+        )
+
+        val diffNoDup = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = listOf(localFam),
+            localCategories = emptyList(),
+            localActivities = listOf(localAct),
+            localEvents = emptyList(),
+            cloud = com.example.cloud.CloudBundle(
+                families = listOf(cloudFam),
+                activities = listOf(cloudAct)
+            )
+        )
+        assertTrue(diffNoDup.familiesToPush.isEmpty())
+        assertTrue(diffNoDup.familiesToPull.isEmpty())
+        assertTrue(diffNoDup.activitiesToPush.isEmpty())
+        assertTrue(diffNoDup.activitiesToPull.isEmpty())
+        assertEquals("cloud_uuid_1", diffNoDup.localFamilyIdRemaps["local_uuid_1"])
+        assertEquals("cloud_act_1", diffNoDup.localActivityIdRemaps["local_act_1"])
+
+        // Case 2: Cloud already contains duplicate pair -> deletes duplicate cloud doc ID & re-links activity
+        val cloudDupFam = cloudFam.copy(id = "cloud_dup_1", updatedAtMillis = 1500L)
+        val actPointingToDup = cloudAct.copy(id = "cloud_act_dup_ref", familyDocId = "cloud_dup_1")
+        val diffCleanup = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = listOf(localFam.copy(id = "cloud_uuid_1")),
+            localCategories = emptyList(),
+            localActivities = emptyList(),
+            localEvents = emptyList(),
+            cloud = com.example.cloud.CloudBundle(
+                families = listOf(cloudFam, cloudDupFam),
+                activities = listOf(actPointingToDup)
+            )
+        )
+        assertEquals(listOf("cloud_dup_1"), diffCleanup.cloudFamilyIdsToDelete)
+        assertTrue(diffCleanup.activitiesToPush.any { it.id == "cloud_act_dup_ref" && it.familyDocId == "cloud_uuid_1" })
+
+        val backupPlan = com.example.cloud.CloudSyncMappers.prepareCloudBackupPlan(
+            localFamilies = listOf(localFam),
+            localCategories = emptyList(),
+            localActivities = listOf(localAct),
+            localEvents = emptyList(),
+            existingCloud = com.example.cloud.CloudBundle(
+                families = listOf(cloudFam, cloudDupFam),
+                activities = listOf(cloudAct)
+            )
+        )
+        assertEquals(listOf("cloud_uuid_1"), backupPlan.families.map { it.id })
+        assertEquals(listOf("cloud_dup_1"), backupPlan.duplicateCloudFamilyIdsToDelete)
+        assertEquals("cloud_uuid_1", backupPlan.activities.first().familyDocId)
+        assertEquals("cloud_act_1", backupPlan.activities.first().id)
+    }
 }
 

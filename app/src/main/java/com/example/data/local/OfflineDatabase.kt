@@ -154,6 +154,18 @@ interface OccasionDiaryDao {
     @Query("SELECT * FROM events ORDER BY eventDateMillis ASC")
     fun observeEvents(): Flow<List<EventEntity>>
 
+    @Query("SELECT * FROM activities ORDER BY eventDateMillis DESC")
+    suspend fun getAllActivities(): List<ActivityEntity>
+
+    @Query("SELECT * FROM families ORDER BY name ASC")
+    suspend fun getAllFamilies(): List<FamilyEntity>
+
+    @Query("SELECT * FROM categories ORDER BY name ASC")
+    suspend fun getAllCategories(): List<CategoryEntity>
+
+    @Query("SELECT * FROM events ORDER BY eventDateMillis ASC")
+    suspend fun getAllEvents(): List<EventEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertFamily(family: FamilyEntity)
 
@@ -181,8 +193,14 @@ interface OccasionDiaryDao {
     @Query("DELETE FROM families WHERE id = :familyDocId")
     suspend fun deleteFamily(familyDocId: String)
 
+    @Query("DELETE FROM families WHERE id IN (:familyDocIds)")
+    suspend fun deleteFamiliesByIds(familyDocIds: List<String>)
+
     @Query("DELETE FROM categories WHERE id = :categoryId")
     suspend fun deleteCategory(categoryId: String)
+
+    @Query("DELETE FROM categories WHERE id IN (:categoryIds)")
+    suspend fun deleteCategoriesByIds(categoryIds: List<String>)
 
     @Query("DELETE FROM activities WHERE id = :activityId")
     suspend fun deleteActivity(activityId: String)

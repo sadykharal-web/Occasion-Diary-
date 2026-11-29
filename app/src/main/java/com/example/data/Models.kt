@@ -176,6 +176,250 @@ object FamilyIdentityMatcher {
             activity.familyId.trim().equals(family.familyId.trim(), ignoreCase = true) &&
             normalizeField(activity.name) == normalizeField(family.name)
     }
+
+    fun areSameFamilyRecord(a: FamilyProfile, b: FamilyProfile): Boolean {
+        val idA = a.id.trim()
+        val idB = b.id.trim()
+        if (idA.isNotEmpty() && idA == idB) return true
+
+        val normNameA = normalizeField(a.name)
+        val normNameB = normalizeField(b.name)
+        if (normNameA.isEmpty() || normNameA != normNameB) return false
+
+        val normFatherA = normalizeField(a.fatherName)
+        val normFatherB = normalizeField(b.fatherName)
+        val normAddressA = normalizeField(a.address)
+        val normAddressB = normalizeField(b.address)
+
+        if (normFatherA == normFatherB && normAddressA == normAddressB) {
+            return true
+        }
+
+        val normFnA = normalizeField(a.familyId)
+        val normFnB = normalizeField(b.familyId)
+        if (normFnA.isNotEmpty() && normFnA == normFnB) {
+            val fatherCompatible = normFatherA.isEmpty() || normFatherB.isEmpty() || normFatherA == normFatherB
+            val addressCompatible = normAddressA.isEmpty() || normAddressB.isEmpty() || normAddressA == normAddressB
+            if (fatherCompatible && addressCompatible) {
+                return true
+            }
+        }
+        return false
+    }
+
+    data class FamilyDeduplicationPlan(
+        val canonicalFamilies: List<FamilyProfile>,
+        val duplicateIdsToDelete: List<String>,
+        val duplicateIdToKeeperId: Map<String, String>,
+        val updatedCanonicalFamilies: List<FamilyProfile>,
+        val updatedActivities: List<ActivityRecord>,
+        val updatedEvents: List<EventEntry>
+    )
+
+    data class CategoryDeduplicationPlan(
+        val canonicalCategories: List<ActivityCategory>,
+        val duplicateIdsToDelete: List<String>,
+        val duplicateIdToKeeperId: Map<String, String>
+    )
+
+    fun planFamilyDeduplication(
+        families: List<FamilyProfile>,
+        activities: List<ActivityRecord> = emptyList(),
+        events: List<EventEntry> = emptyList(),
+        preferredIds: Set<String> = emptySet(),
+        idNormalizer: (String) -> String = { it.trim() }
+    ): FamilyDeduplicationPlan {
+        if (families.isEmpty()) {
+            return FamilyDeduplicationPlan(
+                canonicalFamilies = emptyList(),
+                duplicateIdsToDelete = emptyList(),
+                duplicateIdToKeeperId = emptyMap(),
+                updatedCanonicalFamilies = emptyList(),
+                updatedActivities = emptyList(),
+                updatedEvents = emptyList()
+            )
+        }
+
+        val activityCountByDocId = activities
+            .mapNotNull { it.familyDocId?.trim()?.takeIf(String::isNotEmpty) }
+            .groupingBy { idNormalizer(it) }
+            .eachCount()
+
+        val clusters = mutableListOf<MutableList<FamilyProfile>>()
+        val clustersByName = linkedMapOf<String, MutableList<MutableList<FamilyProfile>>>()
+
+        families.forEach { fam ->
+            val cleanName = normalizeField(fam.name)
+            if (cleanName.isEmpty()) return@forEach
+            val bucket = clustersByName.getOrPut(cleanName) { mutableListOf() }
+            val existingCluster = bucket.firstOrNull { cluster ->
+                cluster.any { member -> areSameFamilyRecord(member, fam) }
+            }
+            if (existingCluster != null) {
+                existingCluster.add(fam)
+            } else {
+                val created = mutableListOf(fam)
+                bucket.add(created)
+                clusters.add(created)
+            }
+        }
+
+        val canonicalFamilies = mutableListOf<FamilyProfile>()
+        val duplicateIdsToDelete = mutableListOf<String>()
+        val duplicateIdToKeeperId = linkedMapOf<String, String>()
+        val updatedCanonicalFamilies = mutableListOf<FamilyProfile>()
+
+        clusters.forEach { cluster ->
+            val sortedCluster = cluster.sortedWith(
+                compareByDescending<FamilyProfile> { fam ->
+                    fam.id in preferredIds || idNormalizer(fam.id) in preferredIds
+                }
+                    .thenByDescending { fam ->
+                        val normId = idNormalizer(fam.id)
+                        (activityCountByDocId[normId] ?: 0)
+                    }
+                    .thenByDescending { fam -> fam.familyId.isNotBlank() }
+                    .thenByDescending { fam ->
+                        (if (fam.fatherName.isNotBlank()) 1 else 0) +
+                            (if (fam.address.isNotBlank()) 1 else 0) +
+                            (if (!fam.phone.isNullOrBlank()) 1 else 0)
+                    }
+                    .thenByDescending { it.updatedAtMillis }
+                    .thenBy { it.createdAtMillis }
+                    .thenBy { it.id }
+            )
+            val keeper = sortedCluster.first()
+            val mergedFamilyId = keeper.familyId.trim().takeIf { it.isNotEmpty() }
+                ?: sortedCluster.firstNotNullOfOrNull { it.familyId.trim().takeIf(String::isNotEmpty) }
+                ?: ""
+            val mergedFather = keeper.fatherName.trim().takeIf { it.isNotEmpty() }
+                ?: sortedCluster.firstNotNullOfOrNull { it.fatherName.trim().takeIf(String::isNotEmpty) }
+                ?: ""
+            val mergedAddress = keeper.address.trim().takeIf { it.isNotEmpty() }
+                ?: sortedCluster.firstNotNullOfOrNull { it.address.trim().takeIf(String::isNotEmpty) }
+                ?: ""
+            val mergedPhone = keeper.phone?.trim()?.takeIf { it.isNotEmpty() }
+                ?: sortedCluster.firstNotNullOfOrNull { it.phone?.trim()?.takeIf(String::isNotEmpty) }
+            val minCreatedAt = sortedCluster.minOf { it.createdAtMillis }
+            val maxUpdatedAt = sortedCluster.maxOf { it.updatedAtMillis }
+
+            val mergedKeeper = keeper.copy(
+                familyId = mergedFamilyId,
+                name = keeper.name.trim(),
+                fatherName = mergedFather,
+                address = mergedAddress,
+                phone = mergedPhone,
+                createdAtMillis = minCreatedAt,
+                updatedAtMillis = maxUpdatedAt
+            )
+            canonicalFamilies.add(mergedKeeper)
+
+            val hasDuplicates = sortedCluster.size > 1
+            if (hasDuplicates || mergedKeeper != keeper) {
+                if (hasDuplicates) {
+                    updatedCanonicalFamilies.add(mergedKeeper)
+                }
+            }
+
+            sortedCluster.drop(1).forEach { dup ->
+                if (dup.id != mergedKeeper.id) {
+                    duplicateIdsToDelete.add(dup.id)
+                    duplicateIdToKeeperId[dup.id] = mergedKeeper.id
+                    val normDupId = idNormalizer(dup.id)
+                    if (normDupId.isNotEmpty() && normDupId != mergedKeeper.id) {
+                        duplicateIdToKeeperId[normDupId] = mergedKeeper.id
+                    }
+                }
+            }
+        }
+
+        val canonicalByNormId = canonicalFamilies.associateBy { idNormalizer(it.id) }
+        val updatedActivities = mutableListOf<ActivityRecord>()
+        activities.forEach { act ->
+            val currentDocId = act.familyDocId?.trim()?.takeIf { it.isNotEmpty() }
+            val remappedId = currentDocId?.let { duplicateIdToKeeperId[it] ?: duplicateIdToKeeperId[idNormalizer(it)] }
+            val targetFamily = when {
+                remappedId != null -> canonicalByNormId[idNormalizer(remappedId)]
+                    ?: canonicalFamilies.firstOrNull { it.id == remappedId }
+                currentDocId != null -> canonicalByNormId[idNormalizer(currentDocId)]
+                else -> findMatchingFamily(canonicalFamilies, act.name, act.fatherName, act.address)
+            }
+            if (targetFamily != null) {
+                val resolvedFn = targetFamily.familyId.ifBlank { act.familyId }
+                if (act.familyDocId != targetFamily.id || (resolvedFn.isNotBlank() && act.familyId != resolvedFn)) {
+                    updatedActivities.add(
+                        act.copy(
+                            familyDocId = targetFamily.id,
+                            familyId = resolvedFn
+                        )
+                    )
+                }
+            }
+        }
+
+        val updatedEvents = mutableListOf<EventEntry>()
+        events.forEach { evt ->
+            val currentDocId = evt.familyDocId?.trim()?.takeIf { it.isNotEmpty() } ?: return@forEach
+            val remappedId = duplicateIdToKeeperId[currentDocId] ?: duplicateIdToKeeperId[idNormalizer(currentDocId)]
+            if (remappedId != null && remappedId != evt.familyDocId) {
+                updatedEvents.add(evt.copy(familyDocId = remappedId))
+            }
+        }
+
+        return FamilyDeduplicationPlan(
+            canonicalFamilies = canonicalFamilies,
+            duplicateIdsToDelete = duplicateIdsToDelete.distinct(),
+            duplicateIdToKeeperId = duplicateIdToKeeperId,
+            updatedCanonicalFamilies = updatedCanonicalFamilies,
+            updatedActivities = updatedActivities,
+            updatedEvents = updatedEvents
+        )
+    }
+
+    fun planCategoryDeduplication(
+        categories: List<ActivityCategory>,
+        preferredIds: Set<String> = emptySet(),
+        idNormalizer: (String) -> String = { it.trim() }
+    ): CategoryDeduplicationPlan {
+        if (categories.isEmpty()) {
+            return CategoryDeduplicationPlan(emptyList(), emptyList(), emptyMap())
+        }
+        val grouped = linkedMapOf<String, MutableList<ActivityCategory>>()
+        categories.forEach { cat ->
+            val normName = normalizeField(cat.name)
+            if (normName.isEmpty()) return@forEach
+            grouped.getOrPut(normName) { mutableListOf() }.add(cat)
+        }
+        val canonical = mutableListOf<ActivityCategory>()
+        val dupIds = mutableListOf<String>()
+        val dupMap = linkedMapOf<String, String>()
+        grouped.values.forEach { cluster ->
+            val sorted = cluster.sortedWith(
+                compareByDescending<ActivityCategory> { it.id in preferredIds || idNormalizer(it.id) in preferredIds }
+                    .thenByDescending { it.id.startsWith("default_") }
+                    .thenByDescending { it.updatedAtMillis }
+                    .thenBy { it.createdAtMillis }
+                    .thenBy { it.id }
+            )
+            val keeper = sorted.first()
+            canonical.add(keeper)
+            sorted.drop(1).forEach { dup ->
+                if (dup.id != keeper.id) {
+                    dupIds.add(dup.id)
+                    dupMap[dup.id] = keeper.id
+                    val normDup = idNormalizer(dup.id)
+                    if (normDup.isNotEmpty() && normDup != keeper.id) {
+                        dupMap[normDup] = keeper.id
+                    }
+                }
+            }
+        }
+        return CategoryDeduplicationPlan(
+            canonicalCategories = canonical,
+            duplicateIdsToDelete = dupIds.distinct(),
+            duplicateIdToKeeperId = dupMap
+        )
+    }
 }
 
 data class ActivityCategory(

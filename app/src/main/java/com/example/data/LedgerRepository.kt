@@ -1,5 +1,8 @@
 package com.example.data
 
+import androidx.room.withTransaction
+import com.example.cloud.CloudSyncDiff
+import com.example.cloud.CloudSyncMappers
 import com.example.data.local.ActivityEntity
 import com.example.data.local.CategoryEntity
 import com.example.data.local.EventEntity
@@ -15,6 +18,13 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+data class LocalLedgerSnapshot(
+    val families: List<FamilyProfile>,
+    val categories: List<ActivityCategory>,
+    val activities: List<ActivityRecord>,
+    val events: List<EventEntry>
+)
+
 /**
  * Repository routing all occasion, ledger, family, category, and backup operations
  * through the injected local RoomDatabase instance.
@@ -24,6 +34,63 @@ class LedgerRepository(
 ) {
     private val dao: OccasionDiaryDao
         get() = database.dao()
+
+    suspend fun getCurrentLedgerSnapshot(): LocalLedgerSnapshot {
+        return database.withTransaction {
+            LocalLedgerSnapshot(
+                families = dao.getAllFamilies().map { it.toDomain() },
+                categories = dao.getAllCategories().map { it.toDomain() },
+                activities = dao.getAllActivities().map { it.toDomain() },
+                events = dao.getAllEvents().map { it.toDomain() }
+            )
+        }
+    }
+
+    suspend fun deduplicateLocalData(): Result<Int> {
+        return try {
+            val removedCount = database.withTransaction {
+                deduplicateLocalDataLocked()
+            }
+            Result.success(removedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun deduplicateLocalDataLocked(): Int {
+        val currentFamilies = dao.getAllFamilies().map { it.toDomain() }
+        val currentCategories = dao.getAllCategories().map { it.toDomain() }
+        val currentActivities = dao.getAllActivities().map { it.toDomain() }
+        val currentEvents = dao.getAllEvents().map { it.toDomain() }
+
+        val famPlan = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = currentFamilies,
+            activities = currentActivities,
+            events = currentEvents
+        )
+        val catPlan = FamilyIdentityMatcher.planCategoryDeduplication(
+            categories = currentCategories
+        )
+
+        if (famPlan.updatedCanonicalFamilies.isNotEmpty()) {
+            dao.upsertFamilies(famPlan.updatedCanonicalFamilies.map { it.toEntity() })
+        }
+        if (famPlan.updatedActivities.isNotEmpty()) {
+            dao.upsertActivities(famPlan.updatedActivities.map { it.toEntity() })
+        }
+        if (famPlan.updatedEvents.isNotEmpty()) {
+            dao.upsertEvents(famPlan.updatedEvents.map { it.toEntity() })
+        }
+        famPlan.duplicateIdsToDelete.chunked(500).forEach { chunk ->
+            if (chunk.isNotEmpty()) dao.deleteFamiliesByIds(chunk)
+        }
+        catPlan.duplicateIdsToDelete.chunked(500).forEach { chunk ->
+            if (chunk.isNotEmpty()) dao.deleteCategoriesByIds(chunk)
+        }
+        return famPlan.duplicateIdsToDelete.size + catPlan.duplicateIdsToDelete.size
+    }
 
     fun observeActivities(): Flow<List<ActivityRecord>> {
         return dao.observeActivities().map { entities ->
@@ -620,6 +687,7 @@ class LedgerRepository(
                     )
                 }
             if (newEvts.isNotEmpty()) dao.upsertEvents(newEvts)
+            deduplicateLocalDataLocked()
 
             Result.success(importedCount)
         } catch (e: CancellationException) {
@@ -734,6 +802,32 @@ class LedgerRepository(
         }
     }
 
+    suspend fun applyCloudSyncDiff(diff: CloudSyncDiff): Result<Int> {
+        return try {
+            val changedCount = database.withTransaction {
+                applyIdRemapsLocked(
+                    familyIdRemaps = diff.localFamilyIdRemaps,
+                    categoryIdRemaps = diff.localCategoryIdRemaps,
+                    activityIdRemaps = diff.localActivityIdRemaps,
+                    eventIdRemaps = diff.localEventIdRemaps
+                )
+                val pulled = applyCloudRecordsLocked(
+                    families = diff.familiesToPull,
+                    categories = diff.categoriesToPull,
+                    activities = diff.activitiesToPull,
+                    events = diff.eventsToPull
+                )
+                deduplicateLocalDataLocked()
+                pulled
+            }
+            Result.success(changedCount)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun applyCloudRecordsToLocal(
         families: List<FamilyProfile>,
         categories: List<ActivityCategory>,
@@ -741,79 +835,264 @@ class LedgerRepository(
         events: List<EventEntry>
     ): Result<Int> {
         return try {
-            val famEntities = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { fam ->
-                FamilyEntity(
-                    id = fam.id,
-                    familyId = fam.familyId.trim().take(40),
-                    name = fam.name.trim().take(100),
-                    fatherName = fam.fatherName.trim().take(100),
-                    address = fam.address.trim().take(200),
-                    phone = fam.phone?.trim()?.take(30)?.ifEmpty { null },
-                    createdAtMillis = fam.createdAtMillis,
-                    updatedAtMillis = fam.updatedAtMillis
+            val appliedCount = database.withTransaction {
+                val applied = applyCloudRecordsLocked(
+                    families = families,
+                    categories = categories,
+                    activities = activities,
+                    events = events
                 )
+                deduplicateLocalDataLocked()
+                applied
             }
-            val catEntities = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { cat ->
-                CategoryEntity(
-                    id = cat.id,
-                    name = cat.name.trim().take(80),
-                    colorHex = cat.colorHex.trim().take(9).ifEmpty { "#0F5C4D" },
-                    iconKey = cat.iconKey.trim().take(40).ifEmpty { "event" },
-                    createdAtMillis = cat.createdAtMillis,
-                    updatedAtMillis = cat.updatedAtMillis
-                )
-            }
-            val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
-                ActivityEntity(
-                    id = act.id,
-                    familyDocId = act.familyDocId?.takeIf { it.isNotBlank() },
-                    familyId = act.familyId.trim().take(40),
-                    name = act.name.trim().take(100),
-                    fatherName = act.fatherName.trim().take(100),
-                    address = act.address.trim().take(200),
-                    eventType = act.eventType.trim().take(80).ifEmpty { "شادی" },
-                    eventDetail = act.eventDetail.trim().take(250),
-                    eventDateMillis = act.eventDateMillis.coerceAtLeast(0L),
-                    direction = ActivityDirection.fromWire(act.direction).wireValue,
-                    homeItems = act.homeItems.trim().take(1000),
-                    cashAmount = act.cashAmount.coerceIn(0L, 1_000_000_000L),
-                    haarAmount = act.haarAmount.coerceIn(0L, 1_000_000_000L),
-                    salamiAmount = act.salamiAmount.coerceIn(0L, 1_000_000_000L),
-                    neondraAmount = act.neondraAmount.coerceIn(0L, 1_000_000_000L),
-                    reminderEnabled = act.reminderEnabled,
-                    reminderAtMillis = if (act.reminderEnabled) act.reminderAtMillis.coerceAtLeast(0L) else 0L,
-                    reminderMinutesBefore = act.reminderMinutesBefore.coerceIn(0L, 10080L),
-                    calendarSynced = act.calendarSynced,
-                    createdAtMillis = act.createdAtMillis,
-                    updatedAtMillis = act.updatedAtMillis
-                )
-            }
-            val evtEntities = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }.map { evt ->
-                EventEntity(
-                    id = evt.id,
-                    title = evt.title.trim().take(120),
-                    description = evt.description.trim().take(1000),
-                    eventDateMillis = evt.eventDateMillis.coerceAtLeast(0L),
-                    category = evt.category.trim().take(80).ifEmpty { "شادی" },
-                    location = evt.location.trim().take(200),
-                    familyDocId = evt.familyDocId?.takeIf { it.isNotBlank() },
-                    familyName = evt.familyName.trim().take(100),
-                    createdAtMillis = evt.createdAtMillis,
-                    updatedAtMillis = evt.updatedAtMillis
-                )
-            }
-
-            if (catEntities.isNotEmpty()) dao.upsertCategories(catEntities)
-            if (famEntities.isNotEmpty()) dao.upsertFamilies(famEntities)
-            if (actEntities.isNotEmpty()) dao.upsertActivities(actEntities)
-            if (evtEntities.isNotEmpty()) dao.upsertEvents(evtEntities)
-
-            Result.success(famEntities.size + catEntities.size + actEntities.size + evtEntities.size)
+            Result.success(appliedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private suspend fun applyIdRemapsLocked(
+        familyIdRemaps: Map<String, String>,
+        categoryIdRemaps: Map<String, String>,
+        activityIdRemaps: Map<String, String>,
+        eventIdRemaps: Map<String, String>
+    ) {
+        if (familyIdRemaps.isNotEmpty()) {
+            val existingFamilies = dao.getAllFamilies().map { it.toDomain() }
+            val byId = existingFamilies.associateBy { it.id }.toMutableMap()
+            val famsToUpsert = mutableListOf<FamilyEntity>()
+            val famIdsToDelete = mutableListOf<String>()
+
+            existingFamilies.forEach { fam ->
+                val targetId = familyIdRemaps[fam.id]
+                    ?: familyIdRemaps[CloudSyncMappers.toFirestoreDocId(fam.id)]
+                if (!targetId.isNullOrBlank() && targetId != fam.id) {
+                    val existingTarget = byId[targetId]
+                    val merged = if (existingTarget != null) {
+                        existingTarget.copy(
+                            familyId = existingTarget.familyId.ifBlank { fam.familyId },
+                            fatherName = existingTarget.fatherName.ifBlank { fam.fatherName },
+                            address = existingTarget.address.ifBlank { fam.address },
+                            phone = existingTarget.phone ?: fam.phone,
+                            createdAtMillis = minOf(existingTarget.createdAtMillis, fam.createdAtMillis),
+                            updatedAtMillis = maxOf(existingTarget.updatedAtMillis, fam.updatedAtMillis)
+                        )
+                    } else {
+                        fam.copy(id = targetId)
+                    }
+                    byId[targetId] = merged
+                    famsToUpsert.add(merged.toEntity())
+                    famIdsToDelete.add(fam.id)
+                }
+            }
+            if (famsToUpsert.isNotEmpty()) dao.upsertFamilies(famsToUpsert)
+            famIdsToDelete.chunked(500).forEach { chunk ->
+                if (chunk.isNotEmpty()) dao.deleteFamiliesByIds(chunk)
+            }
+
+            val updatedActs = dao.getAllActivities().mapNotNull { act ->
+                val targetFamId = act.familyDocId?.let { id ->
+                    familyIdRemaps[id] ?: familyIdRemaps[CloudSyncMappers.toFirestoreDocId(id)]
+                }
+                if (targetFamId != null && targetFamId != act.familyDocId) {
+                    act.copy(familyDocId = targetFamId)
+                } else {
+                    null
+                }
+            }
+            if (updatedActs.isNotEmpty()) dao.upsertActivities(updatedActs)
+
+            val updatedEvts = dao.getAllEvents().mapNotNull { evt ->
+                val targetFamId = evt.familyDocId?.let { id ->
+                    familyIdRemaps[id] ?: familyIdRemaps[CloudSyncMappers.toFirestoreDocId(id)]
+                }
+                if (targetFamId != null && targetFamId != evt.familyDocId) {
+                    evt.copy(familyDocId = targetFamId)
+                } else {
+                    null
+                }
+            }
+            if (updatedEvts.isNotEmpty()) dao.upsertEvents(updatedEvts)
+        }
+
+        if (categoryIdRemaps.isNotEmpty()) {
+            val existingCats = dao.getAllCategories().map { it.toDomain() }
+            val byId = existingCats.associateBy { it.id }.toMutableMap()
+            val catsToUpsert = mutableListOf<CategoryEntity>()
+            val catIdsToDelete = mutableListOf<String>()
+            existingCats.forEach { cat ->
+                val targetId = categoryIdRemaps[cat.id]
+                    ?: categoryIdRemaps[CloudSyncMappers.toFirestoreDocId(cat.id)]
+                if (!targetId.isNullOrBlank() && targetId != cat.id) {
+                    if (targetId !in byId) {
+                        val moved = cat.copy(id = targetId)
+                        byId[targetId] = moved
+                        catsToUpsert.add(moved.toEntity())
+                    }
+                    catIdsToDelete.add(cat.id)
+                }
+            }
+            if (catsToUpsert.isNotEmpty()) dao.upsertCategories(catsToUpsert)
+            catIdsToDelete.chunked(500).forEach { chunk ->
+                if (chunk.isNotEmpty()) dao.deleteCategoriesByIds(chunk)
+            }
+        }
+
+        if (activityIdRemaps.isNotEmpty()) {
+            val existingActs = dao.getAllActivities().map { it.toDomain() }
+            val byId = existingActs.associateBy { it.id }.toMutableMap()
+            val actsToUpsert = mutableListOf<ActivityEntity>()
+            val actIdsToDelete = mutableListOf<String>()
+            existingActs.forEach { act ->
+                val targetId = activityIdRemaps[act.id]
+                    ?: activityIdRemaps[CloudSyncMappers.toFirestoreDocId(act.id)]
+                if (!targetId.isNullOrBlank() && targetId != act.id) {
+                    if (targetId !in byId) {
+                        val moved = act.copy(id = targetId)
+                        byId[targetId] = moved
+                        actsToUpsert.add(moved.toEntity())
+                    }
+                    actIdsToDelete.add(act.id)
+                }
+            }
+            if (actsToUpsert.isNotEmpty()) dao.upsertActivities(actsToUpsert)
+            actIdsToDelete.chunked(500).forEach { chunk ->
+                if (chunk.isNotEmpty()) dao.deleteActivitiesByIds(chunk)
+            }
+        }
+
+        if (eventIdRemaps.isNotEmpty()) {
+            val existingEvts = dao.getAllEvents().map { it.toDomain() }
+            val byId = existingEvts.associateBy { it.id }.toMutableMap()
+            val evtsToUpsert = mutableListOf<EventEntity>()
+            val evtIdsToDelete = mutableListOf<String>()
+            existingEvts.forEach { evt ->
+                val targetId = eventIdRemaps[evt.id]
+                    ?: eventIdRemaps[CloudSyncMappers.toFirestoreDocId(evt.id)]
+                if (!targetId.isNullOrBlank() && targetId != evt.id) {
+                    if (targetId !in byId) {
+                        val moved = evt.copy(id = targetId)
+                        byId[targetId] = moved
+                        evtsToUpsert.add(moved.toEntity())
+                    }
+                    evtIdsToDelete.add(evt.id)
+                }
+            }
+            if (evtsToUpsert.isNotEmpty()) dao.upsertEvents(evtsToUpsert)
+            evtIdsToDelete.chunked(500).forEach { chunk ->
+                if (chunk.isNotEmpty()) dao.deleteEventsByIds(chunk)
+            }
+        }
+    }
+
+    private suspend fun applyCloudRecordsLocked(
+        families: List<FamilyProfile>,
+        categories: List<ActivityCategory>,
+        activities: List<ActivityRecord>,
+        events: List<EventEntry>
+    ): Int {
+        val localCats = dao.getAllCategories().map { it.toDomain() }.toMutableList()
+        val catEntities = mutableListOf<CategoryEntity>()
+        categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }.forEach { cat ->
+            val normName = FamilyIdentityMatcher.normalizeField(cat.name)
+            val existing = localCats.firstOrNull {
+                it.id == cat.id ||
+                    (normName.isNotEmpty() && FamilyIdentityMatcher.normalizeField(it.name) == normName)
+            }
+            val targetId = existing?.id ?: cat.id
+            val entity = cat.copy(id = targetId).toEntity()
+            catEntities.add(entity)
+            if (existing == null) localCats.add(entity.toDomain())
+        }
+
+        val localFams = dao.getAllFamilies().map { it.toDomain() }.toMutableList()
+        val incomingFamPlan = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = families.filter { it.id.isNotBlank() && it.name.isNotBlank() },
+            activities = activities,
+            events = events,
+            preferredIds = localFams.map { it.id }.toSet()
+        )
+        val famIdRemap = linkedMapOf<String, String>()
+        famIdRemap.putAll(incomingFamPlan.duplicateIdToKeeperId)
+
+        val famEntities = mutableListOf<FamilyEntity>()
+        incomingFamPlan.canonicalFamilies.forEach { fam ->
+            val existing = localFams.firstOrNull {
+                it.id == fam.id || FamilyIdentityMatcher.areSameFamilyRecord(it, fam)
+            }
+            if (existing != null) {
+                famIdRemap[fam.id] = existing.id
+                val merged = existing.copy(
+                    familyId = fam.familyId.trim().takeIf { it.isNotEmpty() } ?: existing.familyId,
+                    name = fam.name.trim().takeIf { it.isNotEmpty() } ?: existing.name,
+                    fatherName = fam.fatherName.trim().takeIf { it.isNotEmpty() } ?: existing.fatherName,
+                    address = fam.address.trim().takeIf { it.isNotEmpty() } ?: existing.address,
+                    phone = fam.phone?.trim()?.takeIf { it.isNotEmpty() } ?: existing.phone,
+                    createdAtMillis = minOf(existing.createdAtMillis, fam.createdAtMillis),
+                    updatedAtMillis = maxOf(existing.updatedAtMillis, fam.updatedAtMillis)
+                )
+                famEntities.add(merged.toEntity())
+            } else {
+                val entity = fam.toEntity()
+                famEntities.add(entity)
+                localFams.add(entity.toDomain())
+            }
+        }
+
+        val existingActs = dao.getAllActivities().map { it.toDomain() }
+        val existingActsById = existingActs.associateBy { it.id }
+        val unmatchedExistingActsBySig = linkedMapOf<String, ArrayDeque<ActivityRecord>>()
+        existingActs.forEach { act ->
+            unmatchedExistingActsBySig
+                .getOrPut(CloudSyncMappers.activitySemanticSignature(act)) { ArrayDeque() }
+                .addLast(act)
+        }
+        val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
+            val remappedFamDocId = act.familyDocId?.takeIf { it.isNotBlank() }?.let { rawDocId ->
+                famIdRemap[rawDocId] ?: famIdRemap[CloudSyncMappers.toFirestoreDocId(rawDocId)] ?: rawDocId
+            }
+            val matchedById = existingActsById[act.id]
+            val targetId = if (matchedById != null) {
+                matchedById.id
+            } else {
+                val sigMatch = unmatchedExistingActsBySig[CloudSyncMappers.activitySemanticSignature(act)]
+                    ?.removeFirstOrNull()
+                sigMatch?.id ?: act.id
+            }
+            act.copy(id = targetId, familyDocId = remappedFamDocId).toEntity()
+        }
+
+        val existingEvts = dao.getAllEvents().map { it.toDomain() }
+        val existingEvtsById = existingEvts.associateBy { it.id }
+        val unmatchedExistingEvtsBySig = linkedMapOf<String, ArrayDeque<EventEntry>>()
+        existingEvts.forEach { evt ->
+            unmatchedExistingEvtsBySig
+                .getOrPut(CloudSyncMappers.eventSemanticSignature(evt)) { ArrayDeque() }
+                .addLast(evt)
+        }
+        val evtEntities = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }.map { evt ->
+            val remappedFamDocId = evt.familyDocId?.takeIf { it.isNotBlank() }?.let { rawDocId ->
+                famIdRemap[rawDocId] ?: famIdRemap[CloudSyncMappers.toFirestoreDocId(rawDocId)] ?: rawDocId
+            }
+            val matchedById = existingEvtsById[evt.id]
+            val targetId = if (matchedById != null) {
+                matchedById.id
+            } else {
+                val sigMatch = unmatchedExistingEvtsBySig[CloudSyncMappers.eventSemanticSignature(evt)]
+                    ?.removeFirstOrNull()
+                sigMatch?.id ?: evt.id
+            }
+            evt.copy(id = targetId, familyDocId = remappedFamDocId).toEntity()
+        }
+
+        if (catEntities.isNotEmpty()) dao.upsertCategories(catEntities)
+        if (famEntities.isNotEmpty()) dao.upsertFamilies(famEntities)
+        if (actEntities.isNotEmpty()) dao.upsertActivities(actEntities)
+        if (evtEntities.isNotEmpty()) dao.upsertEvents(evtEntities)
+
+        return famEntities.size + catEntities.size + actEntities.size + evtEntities.size
     }
 
     suspend fun replaceWithCloudBundle(
@@ -823,67 +1102,25 @@ class LedgerRepository(
         events: List<EventEntry>
     ): Result<Int> {
         return try {
-            val famEntities = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { fam ->
-                FamilyEntity(
-                    id = fam.id,
-                    familyId = fam.familyId.trim().take(40),
-                    name = fam.name.trim().take(100),
-                    fatherName = fam.fatherName.trim().take(100),
-                    address = fam.address.trim().take(200),
-                    phone = fam.phone?.trim()?.take(30)?.ifEmpty { null },
-                    createdAtMillis = fam.createdAtMillis,
-                    updatedAtMillis = fam.updatedAtMillis
-                )
-            }
-            val catEntities = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { cat ->
-                CategoryEntity(
-                    id = cat.id,
-                    name = cat.name.trim().take(80),
-                    colorHex = cat.colorHex.trim().take(9).ifEmpty { "#0F5C4D" },
-                    iconKey = cat.iconKey.trim().take(40).ifEmpty { "event" },
-                    createdAtMillis = cat.createdAtMillis,
-                    updatedAtMillis = cat.updatedAtMillis
-                )
-            }
-            val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
-                ActivityEntity(
-                    id = act.id,
-                    familyDocId = act.familyDocId?.takeIf { it.isNotBlank() },
-                    familyId = act.familyId.trim().take(40),
-                    name = act.name.trim().take(100),
-                    fatherName = act.fatherName.trim().take(100),
-                    address = act.address.trim().take(200),
-                    eventType = act.eventType.trim().take(80).ifEmpty { "شادی" },
-                    eventDetail = act.eventDetail.trim().take(250),
-                    eventDateMillis = act.eventDateMillis.coerceAtLeast(0L),
-                    direction = ActivityDirection.fromWire(act.direction).wireValue,
-                    homeItems = act.homeItems.trim().take(1000),
-                    cashAmount = act.cashAmount.coerceIn(0L, 1_000_000_000L),
-                    haarAmount = act.haarAmount.coerceIn(0L, 1_000_000_000L),
-                    salamiAmount = act.salamiAmount.coerceIn(0L, 1_000_000_000L),
-                    neondraAmount = act.neondraAmount.coerceIn(0L, 1_000_000_000L),
-                    reminderEnabled = act.reminderEnabled,
-                    reminderAtMillis = if (act.reminderEnabled) act.reminderAtMillis.coerceAtLeast(0L) else 0L,
-                    reminderMinutesBefore = act.reminderMinutesBefore.coerceIn(0L, 10080L),
-                    calendarSynced = act.calendarSynced,
-                    createdAtMillis = act.createdAtMillis,
-                    updatedAtMillis = act.updatedAtMillis
-                )
-            }
-            val evtEntities = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }.map { evt ->
-                EventEntity(
-                    id = evt.id,
-                    title = evt.title.trim().take(120),
-                    description = evt.description.trim().take(1000),
-                    eventDateMillis = evt.eventDateMillis.coerceAtLeast(0L),
-                    category = evt.category.trim().take(80).ifEmpty { "شادی" },
-                    location = evt.location.trim().take(200),
-                    familyDocId = evt.familyDocId?.takeIf { it.isNotBlank() },
-                    familyName = evt.familyName.trim().take(100),
-                    createdAtMillis = evt.createdAtMillis,
-                    updatedAtMillis = evt.updatedAtMillis
-                )
-            }
+            val validFamilies = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            val validCategories = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            val validActivities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            val validEvents = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }
+
+            val famPlan = FamilyIdentityMatcher.planFamilyDeduplication(
+                families = validFamilies,
+                activities = validActivities,
+                events = validEvents
+            )
+            val catPlan = FamilyIdentityMatcher.planCategoryDeduplication(validCategories)
+
+            val updatedActMap = famPlan.updatedActivities.associateBy { it.id }
+            val updatedEvtMap = famPlan.updatedEvents.associateBy { it.id }
+
+            val famEntities = famPlan.canonicalFamilies.map { it.toEntity() }
+            val catEntities = catPlan.canonicalCategories.map { it.toEntity() }
+            val actEntities = validActivities.map { (updatedActMap[it.id] ?: it).toEntity() }
+            val evtEntities = validEvents.map { (updatedEvtMap[it.id] ?: it).toEntity() }
 
             dao.replaceAllData(
                 families = famEntities,
@@ -898,4 +1135,61 @@ class LedgerRepository(
             Result.failure(e)
         }
     }
+
+    private fun FamilyProfile.toEntity(): FamilyEntity = FamilyEntity(
+        id = id,
+        familyId = familyId.trim().take(40),
+        name = name.trim().take(100),
+        fatherName = fatherName.trim().take(100),
+        address = address.trim().take(200),
+        phone = phone?.trim()?.take(30)?.ifEmpty { null },
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis
+    )
+
+    private fun ActivityCategory.toEntity(): CategoryEntity = CategoryEntity(
+        id = id,
+        name = name.trim().take(80),
+        colorHex = colorHex.trim().take(9).ifEmpty { "#0F5C4D" },
+        iconKey = iconKey.trim().take(40).ifEmpty { "event" },
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis
+    )
+
+    private fun ActivityRecord.toEntity(): ActivityEntity = ActivityEntity(
+        id = id,
+        familyDocId = familyDocId?.takeIf { it.isNotBlank() },
+        familyId = familyId.trim().take(40),
+        name = name.trim().take(100),
+        fatherName = fatherName.trim().take(100),
+        address = address.trim().take(200),
+        eventType = eventType.trim().take(80).ifEmpty { "شادی" },
+        eventDetail = eventDetail.trim().take(250),
+        eventDateMillis = eventDateMillis.coerceAtLeast(0L),
+        direction = ActivityDirection.fromWire(direction).wireValue,
+        homeItems = homeItems.trim().take(1000),
+        cashAmount = cashAmount.coerceIn(0L, 1_000_000_000L),
+        haarAmount = haarAmount.coerceIn(0L, 1_000_000_000L),
+        salamiAmount = salamiAmount.coerceIn(0L, 1_000_000_000L),
+        neondraAmount = neondraAmount.coerceIn(0L, 1_000_000_000L),
+        reminderEnabled = reminderEnabled,
+        reminderAtMillis = if (reminderEnabled) reminderAtMillis.coerceAtLeast(0L) else 0L,
+        reminderMinutesBefore = reminderMinutesBefore.coerceIn(0L, 10080L),
+        calendarSynced = calendarSynced,
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis
+    )
+
+    private fun EventEntry.toEntity(): EventEntity = EventEntity(
+        id = id,
+        title = title.trim().take(120),
+        description = description.trim().take(1000),
+        eventDateMillis = eventDateMillis.coerceAtLeast(0L),
+        category = category.trim().take(80).ifEmpty { "شادی" },
+        location = location.trim().take(200),
+        familyDocId = familyDocId?.takeIf { it.isNotBlank() },
+        familyName = familyName.trim().take(100),
+        createdAtMillis = createdAtMillis,
+        updatedAtMillis = updatedAtMillis
+    )
 }

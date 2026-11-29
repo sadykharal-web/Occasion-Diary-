@@ -4,10 +4,13 @@ import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityRecord
 import com.example.data.EventEntry
+import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
-import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 data class CloudBundle(
@@ -29,14 +32,38 @@ data class CloudSyncDiff(
     val familiesToPull: List<FamilyProfile>,
     val categoriesToPull: List<ActivityCategory>,
     val activitiesToPull: List<ActivityRecord>,
-    val eventsToPull: List<EventEntry>
+    val eventsToPull: List<EventEntry>,
+    val localFamilyIdRemaps: Map<String, String> = emptyMap(),
+    val localCategoryIdRemaps: Map<String, String> = emptyMap(),
+    val localActivityIdRemaps: Map<String, String> = emptyMap(),
+    val localEventIdRemaps: Map<String, String> = emptyMap(),
+    val cloudFamilyIdsToDelete: List<String> = emptyList(),
+    val cloudCategoryIdsToDelete: List<String> = emptyList()
 ) {
     val pushedCount: Int
         get() = familiesToPush.size + categoriesToPush.size + activitiesToPush.size + eventsToPush.size
 
     val pulledCount: Int
         get() = familiesToPull.size + categoriesToPull.size + activitiesToPull.size + eventsToPull.size
+
+    val hasCloudDeletes: Boolean
+        get() = cloudFamilyIdsToDelete.isNotEmpty() || cloudCategoryIdsToDelete.isNotEmpty()
+
+    val hasLocalRemaps: Boolean
+        get() = localFamilyIdRemaps.isNotEmpty() ||
+            localCategoryIdRemaps.isNotEmpty() ||
+            localActivityIdRemaps.isNotEmpty() ||
+            localEventIdRemaps.isNotEmpty()
 }
+
+data class CloudBackupPlan(
+    val families: List<FamilyProfile>,
+    val categories: List<ActivityCategory>,
+    val activities: List<ActivityRecord>,
+    val events: List<EventEntry>,
+    val duplicateCloudFamilyIdsToDelete: List<String>,
+    val duplicateCloudCategoryIdsToDelete: List<String>
+)
 
 object CloudSyncMappers {
     private val VALID_ID_REGEX = Regex("^[a-zA-Z0-9_\\-]{1,128}$")
@@ -292,6 +319,34 @@ object CloudSyncMappers {
         )
     }
 
+    fun activitySemanticSignature(act: ActivityRecord): String {
+        val dayFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
+        return listOf(
+            FamilyIdentityMatcher.normalizeField(act.name),
+            FamilyIdentityMatcher.normalizeField(act.fatherName),
+            FamilyIdentityMatcher.normalizeField(act.address),
+            dayFmt.format(Date(act.eventDateMillis.coerceAtLeast(0L))),
+            FamilyIdentityMatcher.normalizeField(act.eventType.ifBlank { "شادی" }),
+            FamilyIdentityMatcher.normalizeField(act.eventDetail),
+            ActivityDirection.fromWire(act.direction).wireValue,
+            act.cashAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.haarAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.salamiAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.neondraAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            FamilyIdentityMatcher.normalizeField(act.homeItems)
+        ).joinToString("|")
+    }
+
+    fun eventSemanticSignature(evt: EventEntry): String {
+        val dayFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
+        return listOf(
+            FamilyIdentityMatcher.normalizeField(evt.title),
+            dayFmt.format(Date(evt.eventDateMillis.coerceAtLeast(0L))),
+            FamilyIdentityMatcher.normalizeField(evt.category.ifBlank { "شادی" }),
+            FamilyIdentityMatcher.normalizeField(evt.location)
+        ).joinToString("|")
+    }
+
     fun computeBidirectionalSyncDiff(
         localFamilies: List<FamilyProfile>,
         localCategories: List<ActivityCategory>,
@@ -299,58 +354,290 @@ object CloudSyncMappers {
         localEvents: List<EventEntry>,
         cloud: CloudBundle
     ): CloudSyncDiff {
-        val (famPush, famPull) = diffEntityLists(
-            localItems = localFamilies,
-            cloudItems = cloud.families,
-            idOf = { toFirestoreDocId(it.id) },
-            updatedAtOf = { it.updatedAtMillis }
+        val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
+        val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
+
+        val localFamDedup = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = localFamilies,
+            activities = localActivities,
+            events = localEvents,
+            idNormalizer = ::toFirestoreDocId
         )
-        val (catPush, catPull) = diffEntityLists(
-            localItems = localCategories,
-            cloudItems = cloud.categories,
-            idOf = { toFirestoreDocId(it.id) },
-            updatedAtOf = { it.updatedAtMillis }
+        val cloudFamDedup = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = cloud.families,
+            activities = cloud.activities,
+            events = cloud.events,
+            preferredIds = localFamDocIds,
+            idNormalizer = ::toFirestoreDocId
         )
-        val (actPush, actPull) = diffEntityLists(
-            localItems = localActivities,
-            cloudItems = cloud.activities,
-            idOf = { toFirestoreDocId(it.id) },
-            updatedAtOf = { it.updatedAtMillis }
+
+        val localCatDedup = FamilyIdentityMatcher.planCategoryDeduplication(
+            categories = localCategories,
+            idNormalizer = ::toFirestoreDocId
         )
-        val (evtPush, evtPull) = diffEntityLists(
-            localItems = localEvents,
-            cloudItems = cloud.events,
-            idOf = { toFirestoreDocId(it.id) },
-            updatedAtOf = { it.updatedAtMillis }
+        val cloudCatDedup = FamilyIdentityMatcher.planCategoryDeduplication(
+            categories = cloud.categories,
+            preferredIds = localCatDocIds,
+            idNormalizer = ::toFirestoreDocId
         )
+
+        val localFamilyIdRemaps = linkedMapOf<String, String>()
+        localFamilyIdRemaps.putAll(localFamDedup.duplicateIdToKeeperId)
+
+        val localCategoryIdRemaps = linkedMapOf<String, String>()
+        localCategoryIdRemaps.putAll(localCatDedup.duplicateIdToKeeperId)
+
+        val famResult = diffWithSemanticFallback(
+            localItems = localFamDedup.canonicalFamilies,
+            cloudItems = cloudFamDedup.canonicalFamilies,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            isSemanticMatch = { a, b -> FamilyIdentityMatcher.areSameFamilyRecord(a, b) },
+            mergePushForMatchedIds = { localFam, cloudDocId, cloudFam ->
+                localFam.copy(
+                    id = cloudDocId,
+                    familyId = localFam.familyId.ifBlank { cloudFam.familyId },
+                    fatherName = localFam.fatherName.ifBlank { cloudFam.fatherName },
+                    address = localFam.address.ifBlank { cloudFam.address },
+                    phone = localFam.phone ?: cloudFam.phone
+                )
+            }
+        )
+        localFamilyIdRemaps.putAll(famResult.localIdRemaps)
+
+        val catResult = diffWithSemanticFallback(
+            localItems = localCatDedup.canonicalCategories,
+            cloudItems = cloudCatDedup.canonicalCategories,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            isSemanticMatch = { a, b ->
+                val nA = FamilyIdentityMatcher.normalizeField(a.name)
+                nA.isNotEmpty() && nA == FamilyIdentityMatcher.normalizeField(b.name)
+            },
+            mergePushForMatchedIds = { localCat, cloudDocId, _ ->
+                localCat.copy(id = cloudDocId)
+            }
+        )
+        localCategoryIdRemaps.putAll(catResult.localIdRemaps)
+
+        // Remap activity & event familyDocIds cleanly before comparing them
+        val cloudRelinkedActById = cloudFamDedup.updatedActivities.associateBy { toFirestoreDocId(it.id) }
+        val normalizedCloudActivities = cloud.activities.map { act ->
+            cloudRelinkedActById[toFirestoreDocId(act.id)] ?: act
+        }
+        val normalizedLocalActivities = localActivities.map { act ->
+            val remappedFamDocId = act.familyDocId?.let { id ->
+                localFamilyIdRemaps[id] ?: localFamilyIdRemaps[toFirestoreDocId(id)] ?: id
+            }
+            if (remappedFamDocId != act.familyDocId) act.copy(familyDocId = remappedFamDocId) else act
+        }
+
+        val actResult = diffOneToOneBySignature(
+            localItems = normalizedLocalActivities,
+            cloudItems = normalizedCloudActivities,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            signatureOf = ::activitySemanticSignature,
+            withCanonicalId = { item, targetId -> item.copy(id = targetId) }
+        )
+        val cloudRelinkedActsNeedPush = cloudFamDedup.updatedActivities.filter { updatedCloudAct ->
+            val docId = toFirestoreDocId(updatedCloudAct.id)
+            actResult.toPush.none { toFirestoreDocId(it.id) == docId }
+        }
+
+        val cloudRelinkedEvtById = cloudFamDedup.updatedEvents.associateBy { toFirestoreDocId(it.id) }
+        val normalizedCloudEvents = cloud.events.map { evt ->
+            cloudRelinkedEvtById[toFirestoreDocId(evt.id)] ?: evt
+        }
+        val normalizedLocalEvents = localEvents.map { evt ->
+            val remappedFamDocId = evt.familyDocId?.let { id ->
+                localFamilyIdRemaps[id] ?: localFamilyIdRemaps[toFirestoreDocId(id)] ?: id
+            }
+            if (remappedFamDocId != evt.familyDocId) evt.copy(familyDocId = remappedFamDocId) else evt
+        }
+
+        val evtResult = diffOneToOneBySignature(
+            localItems = normalizedLocalEvents,
+            cloudItems = normalizedCloudEvents,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            signatureOf = ::eventSemanticSignature,
+            withCanonicalId = { item, targetId -> item.copy(id = targetId) }
+        )
+        val cloudRelinkedEvtsNeedPush = cloudFamDedup.updatedEvents.filter { updatedCloudEvt ->
+            val docId = toFirestoreDocId(updatedCloudEvt.id)
+            evtResult.toPush.none { toFirestoreDocId(it.id) == docId }
+        }
+
+        val extraFamiliesToPush = cloudFamDedup.updatedCanonicalFamilies.filter { canonicalCloudFam ->
+            val docId = toFirestoreDocId(canonicalCloudFam.id)
+            famResult.toPush.none { toFirestoreDocId(it.id) == docId }
+        }
+
         return CloudSyncDiff(
-            familiesToPush = famPush,
-            categoriesToPush = catPush,
-            activitiesToPush = actPush,
-            eventsToPush = evtPush,
-            familiesToPull = famPull,
-            categoriesToPull = catPull,
-            activitiesToPull = actPull,
-            eventsToPull = evtPull
+            familiesToPush = famResult.toPush + extraFamiliesToPush,
+            categoriesToPush = catResult.toPush,
+            activitiesToPush = actResult.toPush + cloudRelinkedActsNeedPush,
+            eventsToPush = evtResult.toPush + cloudRelinkedEvtsNeedPush,
+            familiesToPull = famResult.toPull,
+            categoriesToPull = catResult.toPull,
+            activitiesToPull = actResult.toPull,
+            eventsToPull = evtResult.toPull,
+            localFamilyIdRemaps = localFamilyIdRemaps,
+            localCategoryIdRemaps = localCategoryIdRemaps,
+            localActivityIdRemaps = actResult.localIdRemaps,
+            localEventIdRemaps = evtResult.localIdRemaps,
+            cloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            cloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
         )
     }
 
-    private fun <T> diffEntityLists(
+    fun prepareCloudBackupPlan(
+        localFamilies: List<FamilyProfile>,
+        localCategories: List<ActivityCategory>,
+        localActivities: List<ActivityRecord>,
+        localEvents: List<EventEntry>,
+        existingCloud: CloudBundle
+    ): CloudBackupPlan {
+        val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
+        val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
+
+        val localFamDedup = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = localFamilies,
+            activities = localActivities,
+            events = localEvents,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val cloudFamDedup = FamilyIdentityMatcher.planFamilyDeduplication(
+            families = existingCloud.families,
+            activities = existingCloud.activities,
+            events = existingCloud.events,
+            preferredIds = localFamDocIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val localCatDedup = FamilyIdentityMatcher.planCategoryDeduplication(
+            categories = localCategories,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val cloudCatDedup = FamilyIdentityMatcher.planCategoryDeduplication(
+            categories = existingCloud.categories,
+            preferredIds = localCatDocIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+
+        val cloudFamById = cloudFamDedup.canonicalFamilies.associateBy { toFirestoreDocId(it.id) }
+        val famIdRemap = linkedMapOf<String, String>()
+        famIdRemap.putAll(localFamDedup.duplicateIdToKeeperId)
+        val mappedFamilies = localFamDedup.canonicalFamilies.map { localFam ->
+            val docId = toFirestoreDocId(localFam.id)
+            val targetCloud = cloudFamById[docId]
+                ?: cloudFamDedup.canonicalFamilies.firstOrNull { FamilyIdentityMatcher.areSameFamilyRecord(localFam, it) }
+            if (targetCloud != null && toFirestoreDocId(targetCloud.id) != docId) {
+                val targetId = toFirestoreDocId(targetCloud.id)
+                famIdRemap[localFam.id] = targetId
+                famIdRemap[docId] = targetId
+                localFam.copy(id = targetId)
+            } else {
+                localFam
+            }
+        }
+
+        val cloudCatById = cloudCatDedup.canonicalCategories.associateBy { toFirestoreDocId(it.id) }
+        val mappedCategories = localCatDedup.canonicalCategories.map { localCat ->
+            val docId = toFirestoreDocId(localCat.id)
+            val normName = FamilyIdentityMatcher.normalizeField(localCat.name)
+            val targetCloud = cloudCatById[docId]
+                ?: cloudCatDedup.canonicalCategories.firstOrNull {
+                    FamilyIdentityMatcher.normalizeField(it.name) == normName
+                }
+            if (targetCloud != null && toFirestoreDocId(targetCloud.id) != docId) {
+                localCat.copy(id = toFirestoreDocId(targetCloud.id))
+            } else {
+                localCat
+            }
+        }
+
+        val remappedActivities = localActivities.map { act ->
+            val newFamDocId = act.familyDocId?.let { famIdRemap[it] ?: famIdRemap[toFirestoreDocId(it)] ?: it }
+            if (newFamDocId != act.familyDocId) act.copy(familyDocId = newFamDocId) else act
+        }
+        val cloudActById = existingCloud.activities.associateBy { toFirestoreDocId(it.id) }
+        val unmatchedCloudActsBySig = linkedMapOf<String, ArrayDeque<ActivityRecord>>()
+        existingCloud.activities.forEach { cAct ->
+            if (remappedActivities.none { toFirestoreDocId(it.id) == toFirestoreDocId(cAct.id) }) {
+                unmatchedCloudActsBySig.getOrPut(activitySemanticSignature(cAct)) { ArrayDeque() }.addLast(cAct)
+            }
+        }
+        val mappedActivities = remappedActivities.map { act ->
+            val docId = toFirestoreDocId(act.id)
+            if (docId in cloudActById) {
+                act
+            } else {
+                val matched = unmatchedCloudActsBySig[activitySemanticSignature(act)]?.removeFirstOrNull()
+                if (matched != null) act.copy(id = toFirestoreDocId(matched.id)) else act
+            }
+        }
+
+        val remappedEvents = localEvents.map { evt ->
+            val newFamDocId = evt.familyDocId?.let { famIdRemap[it] ?: famIdRemap[toFirestoreDocId(it)] ?: it }
+            if (newFamDocId != evt.familyDocId) evt.copy(familyDocId = newFamDocId) else evt
+        }
+        val cloudEvtById = existingCloud.events.associateBy { toFirestoreDocId(it.id) }
+        val unmatchedCloudEvtsBySig = linkedMapOf<String, ArrayDeque<EventEntry>>()
+        existingCloud.events.forEach { cEvt ->
+            if (remappedEvents.none { toFirestoreDocId(it.id) == toFirestoreDocId(cEvt.id) }) {
+                unmatchedCloudEvtsBySig.getOrPut(eventSemanticSignature(cEvt)) { ArrayDeque() }.addLast(cEvt)
+            }
+        }
+        val mappedEvents = remappedEvents.map { evt ->
+            val docId = toFirestoreDocId(evt.id)
+            if (docId in cloudEvtById) {
+                evt
+            } else {
+                val matched = unmatchedCloudEvtsBySig[eventSemanticSignature(evt)]?.removeFirstOrNull()
+                if (matched != null) evt.copy(id = toFirestoreDocId(matched.id)) else evt
+            }
+        }
+
+        return CloudBackupPlan(
+            families = mappedFamilies,
+            categories = mappedCategories,
+            activities = mappedActivities,
+            events = mappedEvents,
+            duplicateCloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            duplicateCloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
+        )
+    }
+
+    private data class SemanticDiffResult<T>(
+        val toPush: List<T>,
+        val toPull: List<T>,
+        val localIdRemaps: Map<String, String>
+    )
+
+    private fun <T> diffWithSemanticFallback(
         localItems: List<T>,
         cloudItems: List<T>,
         idOf: (T) -> String,
-        updatedAtOf: (T) -> Long
-    ): Pair<List<T>, List<T>> {
+        rawIdOf: (T) -> String,
+        updatedAtOf: (T) -> Long,
+        isSemanticMatch: (T, T) -> Boolean,
+        mergePushForMatchedIds: (local: T, cloudDocId: String, cloud: T) -> T
+    ): SemanticDiffResult<T> {
         val localById = localItems.associateBy(idOf)
         val cloudById = cloudItems.associateBy(idOf)
         val toPush = mutableListOf<T>()
         val toPull = mutableListOf<T>()
+        val localIdRemaps = linkedMapOf<String, String>()
 
+        val unmatchedLocal = mutableListOf<T>()
         for ((id, localItem) in localById) {
             val cloudItem = cloudById[id]
-            if (cloudItem == null) {
-                toPush.add(localItem)
-            } else {
+            if (cloudItem != null) {
                 val localTs = updatedAtOf(localItem)
                 val cloudTs = updatedAtOf(cloudItem)
                 if (localTs > cloudTs) {
@@ -358,13 +645,113 @@ object CloudSyncMappers {
                 } else if (cloudTs > localTs) {
                     toPull.add(cloudItem)
                 }
+            } else {
+                unmatchedLocal.add(localItem)
             }
         }
-        for ((id, cloudItem) in cloudById) {
+
+        val remainingCloud = cloudById
+            .filterKeys { it !in localById }
+            .values
+            .toMutableList()
+
+        for (localItem in unmatchedLocal) {
+            val matchIndex = remainingCloud.indexOfFirst { cloudItem ->
+                isSemanticMatch(localItem, cloudItem)
+            }
+            if (matchIndex >= 0) {
+                val cloudItem = remainingCloud.removeAt(matchIndex)
+                val cloudDocId = idOf(cloudItem)
+                val rawLocalId = rawIdOf(localItem)
+                if (rawLocalId.isNotBlank() && rawLocalId != cloudDocId) {
+                    localIdRemaps[rawLocalId] = cloudDocId
+                }
+                val localDocId = idOf(localItem)
+                if (localDocId.isNotBlank() && localDocId != cloudDocId) {
+                    localIdRemaps[localDocId] = cloudDocId
+                }
+                val localTs = updatedAtOf(localItem)
+                val cloudTs = updatedAtOf(cloudItem)
+                if (localTs > cloudTs) {
+                    toPush.add(mergePushForMatchedIds(localItem, cloudDocId, cloudItem))
+                } else if (cloudTs > localTs) {
+                    toPull.add(cloudItem)
+                }
+            } else {
+                toPush.add(localItem)
+            }
+        }
+
+        toPull.addAll(remainingCloud)
+        return SemanticDiffResult(toPush, toPull, localIdRemaps)
+    }
+
+    private fun <T> diffOneToOneBySignature(
+        localItems: List<T>,
+        cloudItems: List<T>,
+        idOf: (T) -> String,
+        rawIdOf: (T) -> String,
+        updatedAtOf: (T) -> Long,
+        signatureOf: (T) -> String,
+        withCanonicalId: (T, String) -> T
+    ): SemanticDiffResult<T> {
+        val localById = localItems.associateBy(idOf)
+        val cloudById = cloudItems.associateBy(idOf)
+        val toPush = mutableListOf<T>()
+        val toPull = mutableListOf<T>()
+        val localIdRemaps = linkedMapOf<String, String>()
+
+        val unmatchedLocal = mutableListOf<T>()
+        for ((id, localItem) in localById) {
+            val cloudItem = cloudById[id]
+            if (cloudItem != null) {
+                val localTs = updatedAtOf(localItem)
+                val cloudTs = updatedAtOf(cloudItem)
+                if (localTs > cloudTs) {
+                    toPush.add(localItem)
+                } else if (cloudTs > localTs) {
+                    toPull.add(cloudItem)
+                }
+            } else {
+                unmatchedLocal.add(localItem)
+            }
+        }
+
+        val remainingCloudBySig = linkedMapOf<String, ArrayDeque<T>>()
+        cloudById.forEach { (id, item) ->
             if (id !in localById) {
-                toPull.add(cloudItem)
+                remainingCloudBySig.getOrPut(signatureOf(item)) { ArrayDeque() }.addLast(item)
             }
         }
-        return toPush to toPull
+
+        for (localItem in unmatchedLocal) {
+            val queue = remainingCloudBySig[signatureOf(localItem)]
+            val cloudItem = if (queue != null && queue.isNotEmpty()) queue.removeFirst() else null
+            if (cloudItem != null) {
+                val cloudDocId = idOf(cloudItem)
+                val rawLocalId = rawIdOf(localItem)
+                if (rawLocalId.isNotBlank() && rawLocalId != cloudDocId) {
+                    localIdRemaps[rawLocalId] = cloudDocId
+                }
+                val localDocId = idOf(localItem)
+                if (localDocId.isNotBlank() && localDocId != cloudDocId) {
+                    localIdRemaps[localDocId] = cloudDocId
+                }
+                val localTs = updatedAtOf(localItem)
+                val cloudTs = updatedAtOf(cloudItem)
+                if (localTs > cloudTs) {
+                    toPush.add(withCanonicalId(localItem, cloudDocId))
+                } else if (cloudTs > localTs) {
+                    toPull.add(cloudItem)
+                }
+            } else {
+                toPush.add(localItem)
+            }
+        }
+
+        remainingCloudBySig.values.forEach { queue ->
+            toPull.addAll(queue)
+        }
+        return SemanticDiffResult(toPush, toPull, localIdRemaps)
     }
 }

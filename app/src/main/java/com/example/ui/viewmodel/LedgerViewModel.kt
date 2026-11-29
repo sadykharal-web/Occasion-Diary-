@@ -45,9 +45,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 enum class LedgerFilter(val label: String) {
@@ -124,6 +125,13 @@ class LedgerViewModel(
     private var authObserveJob: Job? = null
     private var cloudListenerJob: Job? = null
     private var activeCloudListenerUid: String? = null
+    private val syncMutex = Mutex()
+
+    init {
+        viewModelScope.launch {
+            repository.deduplicateLocalData()
+        }
+    }
 
     private val _aiSearchState = MutableStateFlow<UiState<AiSearchResult>?>(null)
     val aiSearchState: StateFlow<UiState<AiSearchResult>?> = _aiSearchState.asStateFlow()
@@ -338,29 +346,39 @@ class LedgerViewModel(
                     )
                 }
                 .collect { cloudBundle ->
-                    val localData = (dashboardState.value as? UiState.Success)?.data
-                        ?: (dashboardState.first { it is UiState.Success } as UiState.Success).data
-                    val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
-                        localFamilies = localData.families,
-                        localCategories = localData.categories,
-                        localActivities = localData.activities,
-                        localEvents = localData.events,
-                        cloud = cloudBundle
-                    )
-                    if (diff.pulledCount > 0) {
-                        repository.applyCloudRecordsToLocal(
-                            families = diff.familiesToPull,
-                            categories = diff.categoriesToPull,
-                            activities = diff.activitiesToPull,
-                            events = diff.eventsToPull
+                    syncMutex.withLock {
+                        repository.deduplicateLocalData()
+                        val localData = repository.getCurrentLedgerSnapshot()
+                        val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
+                            localFamilies = localData.families,
+                            localCategories = localData.categories,
+                            localActivities = localData.activities,
+                            localEvents = localData.events,
+                            cloud = cloudBundle
                         )
-                        val now = System.currentTimeMillis()
-                        CloudSyncPreferences.saveLastSyncMillis(appContext, now)
-                        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                            lastSyncMillis = now,
-                            statusMessage = "Auto-synced ${diff.pulledCount} updates from cloud",
-                            errorMessage = null
-                        )
+                        if (diff.hasCloudDeletes && diff.pushedCount == 0) {
+                            repo.cleanupCloudDuplicates(
+                                duplicateFamilyIds = diff.cloudFamilyIdsToDelete,
+                                duplicateCategoryIds = diff.cloudCategoryIdsToDelete
+                            )
+                        } else if (diff.hasCloudDeletes && diff.pushedCount > 0) {
+                            repo.pushDiffToCloud(diff, cloudBundle)
+                        }
+                        if (diff.pulledCount > 0 || diff.hasLocalRemaps) {
+                            repository.applyCloudSyncDiff(diff)
+                            val now = System.currentTimeMillis()
+                            CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                            val statusText = if (diff.pulledCount > 0) {
+                                "Auto-synced ${diff.pulledCount} updates from cloud"
+                            } else {
+                                "Cloud sync organized & duplicates cleaned"
+                            }
+                            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                                lastSyncMillis = now,
+                                statusMessage = statusText,
+                                errorMessage = null
+                            )
+                        }
                     }
                 }
         }
@@ -464,39 +482,42 @@ class LedgerViewModel(
 
     fun backupToCloud(context: Context) {
         val repo = cloudSyncRepository ?: return
-        val currentData = (dashboardState.value as? UiState.Success)?.data ?: return
         val appContext = context.applicationContext
         viewModelScope.launch {
-            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                isBusy = true,
-                statusMessage = null,
-                errorMessage = null
-            )
-            val result = repo.backupAllToCloud(
-                families = currentData.families,
-                categories = currentData.categories,
-                activities = currentData.activities,
-                events = currentData.events
-            )
-            result.onSuccess { count ->
-                val now = System.currentTimeMillis()
-                CloudSyncPreferences.saveLastBackupMillis(appContext, now)
-                CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+            syncMutex.withLock {
                 _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    lastBackupMillis = now,
-                    lastSyncMillis = now,
-                    statusMessage = "$count records backed up to Cloud",
+                    isBusy = true,
+                    statusMessage = null,
                     errorMessage = null
                 )
-                _actionMessage.value = "Cloud backup completed ($count records)."
-            }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Cloud backup failed."
-                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    errorMessage = msg
+                repository.deduplicateLocalData()
+                val currentData = repository.getCurrentLedgerSnapshot()
+                val result = repo.backupAllToCloud(
+                    families = currentData.families,
+                    categories = currentData.categories,
+                    activities = currentData.activities,
+                    events = currentData.events
                 )
-                _actionMessage.value = msg
+                result.onSuccess { count ->
+                    val now = System.currentTimeMillis()
+                    CloudSyncPreferences.saveLastBackupMillis(appContext, now)
+                    CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        lastBackupMillis = now,
+                        lastSyncMillis = now,
+                        statusMessage = "$count records backed up to Cloud",
+                        errorMessage = null
+                    )
+                    _actionMessage.value = "Cloud backup completed ($count records)."
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Cloud backup failed."
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        errorMessage = msg
+                    )
+                    _actionMessage.value = msg
+                }
             }
         }
     }
@@ -505,53 +526,55 @@ class LedgerViewModel(
         val repo = cloudSyncRepository ?: return
         val appContext = context.applicationContext
         viewModelScope.launch {
-            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                isBusy = true,
-                statusMessage = null,
-                errorMessage = null
-            )
-            val fetchRes = repo.fetchCloudBundle()
-            fetchRes.onSuccess { bundle ->
-                val localRes = if (replaceLocal) {
-                    repository.replaceWithCloudBundle(
-                        families = bundle.families,
-                        categories = bundle.categories,
-                        activities = bundle.activities,
-                        events = bundle.events
-                    )
-                } else {
-                    repository.applyCloudRecordsToLocal(
-                        families = bundle.families,
-                        categories = bundle.categories,
-                        activities = bundle.activities,
-                        events = bundle.events
-                    )
-                }
-                localRes.onSuccess { restoredCount ->
-                    val now = System.currentTimeMillis()
-                    CloudSyncPreferences.saveLastSyncMillis(appContext, now)
-                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                        isBusy = false,
-                        lastSyncMillis = now,
-                        statusMessage = "Restored $restoredCount records from Cloud",
-                        errorMessage = null
-                    )
-                    _actionMessage.value = "Cloud restore completed ($restoredCount records)."
+            syncMutex.withLock {
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = true,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+                val fetchRes = repo.fetchCloudBundle()
+                fetchRes.onSuccess { bundle ->
+                    val localRes = if (replaceLocal) {
+                        repository.replaceWithCloudBundle(
+                            families = bundle.families,
+                            categories = bundle.categories,
+                            activities = bundle.activities,
+                            events = bundle.events
+                        )
+                    } else {
+                        repository.applyCloudRecordsToLocal(
+                            families = bundle.families,
+                            categories = bundle.categories,
+                            activities = bundle.activities,
+                            events = bundle.events
+                        )
+                    }
+                    localRes.onSuccess { restoredCount ->
+                        val now = System.currentTimeMillis()
+                        CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                            isBusy = false,
+                            lastSyncMillis = now,
+                            statusMessage = "Restored $restoredCount records from Cloud",
+                            errorMessage = null
+                        )
+                        _actionMessage.value = "Cloud restore completed ($restoredCount records)."
+                    }.onFailure { err ->
+                        val msg = err.localizedMessage ?: "Failed to save restored cloud records."
+                        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                            isBusy = false,
+                            errorMessage = msg
+                        )
+                        _actionMessage.value = msg
+                    }
                 }.onFailure { err ->
-                    val msg = err.localizedMessage ?: "Failed to save restored cloud records."
+                    val msg = err.localizedMessage ?: "Cloud restore failed."
                     _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
                         isBusy = false,
                         errorMessage = msg
                     )
                     _actionMessage.value = msg
                 }
-            }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Cloud restore failed."
-                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    errorMessage = msg
-                )
-                _actionMessage.value = msg
             }
         }
     }
@@ -560,75 +583,68 @@ class LedgerViewModel(
         val repo = cloudSyncRepository ?: return
         val appContext = context.applicationContext
         viewModelScope.launch {
-            _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                isBusy = true,
-                statusMessage = null,
-                errorMessage = null
-            )
-            val resolvedState = (dashboardState.value as? UiState.Success)
-                ?: (dashboardState.first { it !is UiState.Loading } as? UiState.Success)
-            if (resolvedState == null) {
-                val errMsg = "Local ledger data is unavailable for sync."
+            syncMutex.withLock {
                 _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    errorMessage = errMsg
-                )
-                _actionMessage.value = errMsg
-                return@launch
-            }
-            val currentData = resolvedState.data
-            val fetchRes = repo.fetchCloudBundle()
-            fetchRes.onSuccess { cloudBundle ->
-                val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
-                    localFamilies = currentData.families,
-                    localCategories = currentData.categories,
-                    localActivities = currentData.activities,
-                    localEvents = currentData.events,
-                    cloud = cloudBundle
-                )
-                val pushRes = if (diff.pushedCount > 0) {
-                    repo.pushDiffToCloud(diff, cloudBundle)
-                } else {
-                    Result.success(0)
-                }
-                if (pushRes.isFailure) {
-                    val errMsg = pushRes.exceptionOrNull()?.localizedMessage ?: "Cloud push failed."
-                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                        isBusy = false,
-                        errorMessage = errMsg
-                    )
-                    _actionMessage.value = errMsg
-                    return@onSuccess
-                }
-                if (diff.pulledCount > 0) {
-                    repository.applyCloudRecordsToLocal(
-                        families = diff.familiesToPull,
-                        categories = diff.categoriesToPull,
-                        activities = diff.activitiesToPull,
-                        events = diff.eventsToPull
-                    )
-                }
-                val now = System.currentTimeMillis()
-                CloudSyncPreferences.saveLastSyncMillis(appContext, now)
-                val msg = if (diff.pushedCount == 0 && diff.pulledCount == 0) {
-                    "Already up to date with Cloud"
-                } else {
-                    "Synced: ${diff.pushedCount} uploaded, ${diff.pulledCount} downloaded"
-                }
-                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    lastSyncMillis = now,
-                    statusMessage = msg,
+                    isBusy = true,
+                    statusMessage = null,
                     errorMessage = null
                 )
-                _actionMessage.value = msg
-            }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Cloud sync failed."
-                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-                    isBusy = false,
-                    errorMessage = msg
-                )
-                _actionMessage.value = msg
+                repository.deduplicateLocalData()
+                val currentData = repository.getCurrentLedgerSnapshot()
+                val fetchRes = repo.fetchCloudBundle()
+                fetchRes.onSuccess { cloudBundle ->
+                    val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
+                        localFamilies = currentData.families,
+                        localCategories = currentData.categories,
+                        localActivities = currentData.activities,
+                        localEvents = currentData.events,
+                        cloud = cloudBundle
+                    )
+                    val pushRes = if (diff.pushedCount > 0 || diff.hasCloudDeletes) {
+                        repo.pushDiffToCloud(diff, cloudBundle)
+                    } else {
+                        Result.success(0)
+                    }
+                    if (pushRes.isFailure) {
+                        val errMsg = pushRes.exceptionOrNull()?.localizedMessage ?: "Cloud push failed."
+                        _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                            isBusy = false,
+                            errorMessage = errMsg
+                        )
+                        _actionMessage.value = errMsg
+                        return@onSuccess
+                    }
+                    if (diff.pulledCount > 0 || diff.hasLocalRemaps) {
+                        repository.applyCloudSyncDiff(diff)
+                    }
+                    val now = System.currentTimeMillis()
+                    CloudSyncPreferences.saveLastSyncMillis(appContext, now)
+                    val cleanedCloudCount = diff.cloudFamilyIdsToDelete.size + diff.cloudCategoryIdsToDelete.size
+                    val msg = when {
+                        diff.pushedCount == 0 && diff.pulledCount == 0 && cleanedCloudCount == 0 ->
+                            "Already up to date with Cloud"
+                        diff.pushedCount == 0 && diff.pulledCount == 0 && cleanedCloudCount > 0 ->
+                            "Synced & cleaned $cleanedCloudCount duplicate cloud records"
+                        cleanedCloudCount > 0 ->
+                            "Synced: ${diff.pushedCount} uploaded, ${diff.pulledCount} downloaded, $cleanedCloudCount duplicates removed"
+                        else ->
+                            "Synced: ${diff.pushedCount} uploaded, ${diff.pulledCount} downloaded"
+                    }
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        lastSyncMillis = now,
+                        statusMessage = msg,
+                        errorMessage = null
+                    )
+                    _actionMessage.value = msg
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Cloud sync failed."
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        errorMessage = msg
+                    )
+                    _actionMessage.value = msg
+                }
             }
         }
     }

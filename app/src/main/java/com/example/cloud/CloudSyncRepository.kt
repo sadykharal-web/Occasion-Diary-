@@ -126,22 +126,70 @@ class CloudSyncRepository(
         }
         return try {
             val cloudBundle = fetchCloudBundle().getOrThrow()
+            val backupPlan = CloudSyncMappers.prepareCloudBackupPlan(
+                localFamilies = families,
+                localCategories = categories,
+                localActivities = activities,
+                localEvents = events,
+                existingCloud = cloudBundle
+            )
             pushItemsInBatches(
                 uid = uid,
-                families = families,
-                categories = categories,
-                activities = activities,
-                events = events,
+                families = backupPlan.families,
+                categories = backupPlan.categories,
+                activities = backupPlan.activities,
+                events = backupPlan.events,
                 existingFamilyIds = cloudBundle.existingFamilyIds,
                 existingCategoryIds = cloudBundle.existingCategoryIds,
                 existingActivityIds = cloudBundle.existingActivityIds,
-                existingEventIds = cloudBundle.existingEventIds
+                existingEventIds = cloudBundle.existingEventIds,
+                deleteFamilyIds = backupPlan.duplicateCloudFamilyIdsToDelete,
+                deleteCategoryIds = backupPlan.duplicateCloudCategoryIdsToDelete
             )
-            Result.success(families.size + categories.size + activities.size + events.size)
+            Result.success(
+                backupPlan.families.size +
+                    backupPlan.categories.size +
+                    backupPlan.activities.size +
+                    backupPlan.events.size
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, "users/$uid", auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun cleanupCloudDuplicates(
+        duplicateFamilyIds: List<String>,
+        duplicateCategoryIds: List<String>
+    ): Result<Int> {
+        if (duplicateFamilyIds.isEmpty() && duplicateCategoryIds.isEmpty()) {
+            return Result.success(0)
+        }
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("Please sign in with Google first."))
+        }
+        return try {
+            pushItemsInBatches(
+                uid = uid,
+                families = emptyList(),
+                categories = emptyList(),
+                activities = emptyList(),
+                events = emptyList(),
+                existingFamilyIds = emptySet(),
+                existingCategoryIds = emptySet(),
+                existingActivityIds = emptySet(),
+                existingEventIds = emptySet(),
+                deleteFamilyIds = duplicateFamilyIds,
+                deleteCategoryIds = duplicateCategoryIds
+            )
+            Result.success(duplicateFamilyIds.size + duplicateCategoryIds.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, "users/$uid", auth)
             Result.failure(e)
         }
     }
@@ -164,7 +212,9 @@ class CloudSyncRepository(
                 existingFamilyIds = existingCloud.existingFamilyIds,
                 existingCategoryIds = existingCloud.existingCategoryIds,
                 existingActivityIds = existingCloud.existingActivityIds,
-                existingEventIds = existingCloud.existingEventIds
+                existingEventIds = existingCloud.existingEventIds,
+                deleteFamilyIds = diff.cloudFamilyIdsToDelete,
+                deleteCategoryIds = diff.cloudCategoryIdsToDelete
             )
             Result.success(diff.pushedCount)
         } catch (e: CancellationException) {
@@ -184,7 +234,9 @@ class CloudSyncRepository(
         existingFamilyIds: Set<String>,
         existingCategoryIds: Set<String>,
         existingActivityIds: Set<String>,
-        existingEventIds: Set<String>
+        existingEventIds: Set<String>,
+        deleteFamilyIds: List<String> = emptyList(),
+        deleteCategoryIds: List<String> = emptyList()
     ) {
         val ops = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
 
@@ -239,6 +291,26 @@ class CloudSyncRepository(
                 }
             }
         }
+
+        val pushedFamDocIds = families.map { CloudSyncMappers.toFirestoreDocId(it.id) }.toSet()
+        deleteFamilyIds
+            .map { CloudSyncMappers.toFirestoreDocId(it) }
+            .distinct()
+            .filter { it.isNotBlank() && it !in pushedFamDocIds }
+            .forEach { docId ->
+                val docRef = userDoc(uid).collection("families").document(docId)
+                ops.add { batch -> batch.delete(docRef) }
+            }
+
+        val pushedCatDocIds = categories.map { CloudSyncMappers.toFirestoreDocId(it.id) }.toSet()
+        deleteCategoryIds
+            .map { CloudSyncMappers.toFirestoreDocId(it) }
+            .distinct()
+            .filter { it.isNotBlank() && it !in pushedCatDocIds }
+            .forEach { docId ->
+                val docRef = userDoc(uid).collection("categories").document(docId)
+                ops.add { batch -> batch.delete(docRef) }
+            }
 
         for (chunk in ops.chunked(BATCH_LIMIT)) {
             val batch = db.batch()
