@@ -6,6 +6,7 @@ import com.example.ui.screens.WORLD_WEBSITE_URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONTokener
 import java.io.File
 import java.util.Locale
@@ -16,7 +17,7 @@ object WorldOfflineStorage {
     private const val DIR_NAME = "world_offline"
     private const val INDEX_FILE_NAME = "index.json"
     private const val PREFS_NAME = "world_offline_prefs"
-    private const val KEY_STARTER_SEEDED = "starter_seeded_v1"
+    private const val KEY_STARTER_PURGED = "starter_purged_v2"
 
     private fun storageDir(context: Context): File {
         val dir = File(context.applicationContext.filesDir, DIR_NAME)
@@ -45,74 +46,24 @@ object WorldOfflineStorage {
         }
     }
 
-    suspend fun loadOrSeedSavedItems(context: Context): List<SavedWorldItem> = withContext(Dispatchers.IO) {
+    suspend fun loadSavedItems(context: Context): List<SavedWorldItem> = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val alreadySeeded = prefs.getBoolean(KEY_STARTER_SEEDED, false)
-        if (!alreadySeeded) {
-            seedStarterItemsInternal(appContext, overwriteExisting = false)
-            prefs.edit().putBoolean(KEY_STARTER_SEEDED, true).apply()
-        }
+        purgeLegacyStarterItemsIfNeeded(appContext)
         readIndexInternal(appContext)
-    }
-
-    suspend fun restoreStarterPack(context: Context): List<SavedWorldItem> = withContext(Dispatchers.IO) {
-        val appContext = context.applicationContext
-        seedStarterItemsInternal(appContext, overwriteExisting = true)
-        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_STARTER_SEEDED, true)
-            .apply()
-        readIndexInternal(appContext)
-    }
-
-    suspend fun saveCustomReadingPage(
-        context: Context,
-        title: String,
-        bodyText: String
-    ): Result<SavedWorldItem> = withContext(Dispatchers.IO) {
-        runCatching {
-            val cleanTitle = title.trim().ifEmpty { "Saved Reading Note" }.take(100)
-            val cleanBody = bodyText.trim()
-            require(cleanBody.isNotEmpty()) { "Please enter text to save for offline reading." }
-
-            val id = "read_${UUID.randomUUID().toString().take(8)}"
-            val fileName = "$id.html"
-            val html = WorldOfflineStarterContent.wrapCustomArticleHtml(cleanTitle, cleanBody)
-            val file = resolveSafeFile(context, fileName)
-                ?: error("Unable to resolve local storage path.")
-            file.writeText(html, Charsets.UTF_8)
-
-            val summary = cleanBody.replace(Regex("\\s+"), " ").take(120)
-            val newItem = SavedWorldItem(
-                id = id,
-                title = cleanTitle,
-                sourceUrl = "local://reading/$id",
-                type = OfflineItemType.READING_PAGE,
-                fileName = fileName,
-                summary = summary,
-                savedAtMillis = System.currentTimeMillis(),
-                sizeBytes = file.length(),
-                isStarterPack = false
-            )
-            upsertIndexItemInternal(context, newItem)
-            newItem
-        }
     }
 
     suspend fun saveWebViewOffline(
         context: Context,
         webView: WebView,
         title: String,
-        sourceUrl: String,
-        type: OfflineItemType
+        sourceUrl: String
     ): Result<SavedWorldItem> {
         val appContext = context.applicationContext
-        val cleanTitle = title.trim().ifEmpty {
-            sourceUrl.removePrefix("https://").removePrefix("http://").take(60).ifEmpty { "Saved Page" }
-        }.take(100)
         val cleanUrl = sourceUrl.trim().ifEmpty { WORLD_WEBSITE_URL }
-        val id = "${if (type == OfflineItemType.GAME) "game" else "page"}_${UUID.randomUUID().toString().take(8)}"
+        val cleanTitle = title.trim().ifEmpty {
+            cleanUrl.removePrefix("https://").removePrefix("http://").take(60).ifEmpty { "Saved Page" }
+        }.take(100)
+        val id = "page_${UUID.randomUUID().toString().take(8)}"
 
         val mhtFileName = "$id.mht"
         val mhtFile = withContext(Dispatchers.IO) { resolveSafeFile(appContext, mhtFileName) }
@@ -127,18 +78,14 @@ object WorldOfflineStorage {
                 id = id,
                 title = cleanTitle,
                 sourceUrl = cleanUrl,
-                type = type,
                 fileName = mhtFileName,
-                summary = "Saved from $cleanUrl for offline access",
                 savedAtMillis = System.currentTimeMillis(),
-                sizeBytes = mhtFile.length(),
-                isStarterPack = false
+                sizeBytes = mhtFile.length()
             )
             withContext(Dispatchers.IO) { upsertIndexItemInternal(appContext, savedItem) }
             return Result.success(savedItem)
         }
 
-        // Fallback: capture live HTML DOM directly when saveWebArchive is unavailable on a page.
         val htmlText = captureDomHtml(webView)
         if (htmlText.isNullOrBlank()) {
             return Result.failure(IllegalStateException("Page is still loading or empty; try again once loaded."))
@@ -153,12 +100,9 @@ object WorldOfflineStorage {
                     id = id,
                     title = cleanTitle,
                     sourceUrl = cleanUrl,
-                    type = type,
                     fileName = htmlFileName,
-                    summary = "Saved offline copy of $cleanUrl",
                     savedAtMillis = System.currentTimeMillis(),
-                    sizeBytes = htmlFile.length(),
-                    isStarterPack = false
+                    sizeBytes = htmlFile.length()
                 )
                 upsertIndexItemInternal(appContext, savedItem)
                 savedItem
@@ -191,32 +135,37 @@ object WorldOfflineStorage {
         remaining
     }
 
-    private fun seedStarterItemsInternal(context: Context, overwriteExisting: Boolean) {
-        val existing = readIndexInternal(context).toMutableList()
-        val now = System.currentTimeMillis()
-        WorldOfflineStarterContent.templates().forEachIndexed { idx, template ->
-            val file = resolveSafeFile(context, template.fileName) ?: return@forEachIndexed
-            val hasEntry = existing.any { it.id == template.id }
-            if (!hasEntry || overwriteExisting) {
-                if (!file.exists() || overwriteExisting) {
-                    file.writeText(template.htmlContent, Charsets.UTF_8)
+    private fun purgeLegacyStarterItemsIfNeeded(context: Context) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_STARTER_PURGED, false)) return
+
+        val file = indexFile(context)
+        if (file.exists()) {
+            val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrDefault("")
+            if (raw.isNotBlank()) {
+                runCatching {
+                    val arr = JSONArray(raw)
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val id = obj.optString("id")
+                        if (obj.optBoolean("isStarterPack", false) || id.startsWith("starter_")) {
+                            val fname = obj.optString("fileName")
+                            resolveSafeFile(context, fname)?.let { f ->
+                                if (f.exists()) f.delete()
+                            }
+                        }
+                    }
                 }
-                val item = SavedWorldItem(
-                    id = template.id,
-                    title = template.title,
-                    sourceUrl = "local://${template.type.wireValue.lowercase(Locale.ENGLISH)}/${template.id}",
-                    type = template.type,
-                    fileName = template.fileName,
-                    summary = template.summary,
-                    savedAtMillis = now - (idx * 60_000L),
-                    sizeBytes = file.length(),
-                    isStarterPack = true
-                )
-                existing.removeAll { it.id == template.id }
-                existing.add(item)
+            }
+            val cleaned = readIndexInternal(context)
+            writeIndexInternal(context, cleaned)
+        }
+        storageDir(context).listFiles()?.forEach { child ->
+            if (child.isFile && child.name.startsWith("starter_")) {
+                child.delete()
             }
         }
-        writeIndexInternal(context, existing)
+        prefs.edit().putBoolean(KEY_STARTER_PURGED, true).apply()
     }
 
     private fun upsertIndexItemInternal(context: Context, item: SavedWorldItem) {

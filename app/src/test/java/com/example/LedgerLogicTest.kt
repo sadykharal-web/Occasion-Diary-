@@ -1069,26 +1069,36 @@ class LedgerLogicTest {
     }
 
     @Test
-    fun `WorldOfflineStorage formatFileSize and starter pack templates cover reading pages and games`() {
+    fun `WorldOfflineStorage formatFileSize and filterSavedWorldItems search cleanly`() {
         assertEquals("0 B", com.example.world.WorldOfflineStorage.formatFileSize(0L))
         assertEquals("512 B", com.example.world.WorldOfflineStorage.formatFileSize(512L))
         assertEquals("2 KB", com.example.world.WorldOfflineStorage.formatFileSize(2048L))
         assertEquals("1.5 MB", com.example.world.WorldOfflineStorage.formatFileSize(1_572_864L))
 
-        val templates = com.example.world.WorldOfflineStarterContent.templates()
-        val readingPages = templates.filter { it.type == com.example.world.OfflineItemType.READING_PAGE }
-        val offlineGames = templates.filter { it.type == com.example.world.OfflineItemType.GAME }
-        assertTrue(readingPages.size >= 3)
-        assertTrue(offlineGames.size >= 3)
-        assertTrue(templates.all { it.title.isNotBlank() && it.htmlContent.contains("<html", ignoreCase = true) })
-
-        val wrappedHtml = com.example.world.WorldOfflineStarterContent.wrapCustomArticleHtml(
-            title = "My <Note>",
-            bodyText = "Line 1\nLine 2\n\nParagraph 2"
+        val items = listOf(
+            com.example.world.SavedWorldItem(
+                id = "p1",
+                title = "Home Page",
+                sourceUrl = "https://raizan.gamer.free/index.html",
+                fileName = "page_1.mht",
+                savedAtMillis = 1000L,
+                sizeBytes = 2048L
+            ),
+            com.example.world.SavedWorldItem(
+                id = "p2",
+                title = "Arcade Hub",
+                sourceUrl = "https://raizan.gamer.free/play",
+                fileName = "page_2.html",
+                savedAtMillis = 2000L,
+                sizeBytes = 4096L
+            )
         )
-        assertTrue(wrappedHtml.contains("My &lt;Note&gt;"))
-        assertTrue(wrappedHtml.contains("<p>Line 1<br/>Line 2</p>"))
-        assertTrue(wrappedHtml.contains("<p>Paragraph 2</p>"))
+
+        assertEquals(2, com.example.world.filterSavedWorldItems(items, "   ").size)
+        assertEquals(listOf("p1"), com.example.world.filterSavedWorldItems(items, "home").map { it.id })
+        assertEquals(listOf("p2"), com.example.world.filterSavedWorldItems(items, "arcade").map { it.id })
+        assertTrue(com.example.world.filterSavedWorldItems(items, "raizan.gamer.free").isEmpty())
+        assertTrue(com.example.world.filterSavedWorldItems(items, "missing").isEmpty())
     }
 }
 

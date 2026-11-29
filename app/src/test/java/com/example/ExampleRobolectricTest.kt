@@ -31,32 +31,26 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `SavedWorldItem JSON round-trip and WorldOfflineStorage persist reading pages and games locally`() =
+    fun `SavedWorldItem JSON round-trip and WorldOfflineStorage start empty with no starter items`() =
         kotlinx.coroutines.test.runTest {
             val context = ApplicationProvider.getApplicationContext<Context>()
 
             val sample = listOf(
                 com.example.world.SavedWorldItem(
-                    id = "read_1",
-                    title = "Offline Guide",
-                    sourceUrl = "https://raizan.gamer.free/guide",
-                    type = com.example.world.OfflineItemType.READING_PAGE,
-                    fileName = "read_1.html",
-                    summary = "Guide summary",
+                    id = "page_1",
+                    title = "Downloaded Page",
+                    sourceUrl = "https://raizan.gamer.free/page",
+                    fileName = "page_1.html",
                     savedAtMillis = 1_700_000_000_000L,
-                    sizeBytes = 1024L,
-                    isStarterPack = false
+                    sizeBytes = 1024L
                 ),
                 com.example.world.SavedWorldItem(
-                    id = "game_1",
-                    title = "Archived Game",
-                    sourceUrl = "https://raizan.gamer.free/game",
-                    type = com.example.world.OfflineItemType.GAME,
-                    fileName = "game_1.mht",
-                    summary = "Game summary",
+                    id = "page_2",
+                    title = "Archived Page",
+                    sourceUrl = "https://raizan.gamer.free/archive",
+                    fileName = "page_2.mht",
                     savedAtMillis = 1_700_000_001_000L,
-                    sizeBytes = 2048L,
-                    isStarterPack = true
+                    sizeBytes = 2048L
                 )
             )
             val json = com.example.world.SavedWorldItem.listToJsonString(sample)
@@ -65,25 +59,8 @@ class ExampleRobolectricTest {
             assertFalse(decoded[0].isWebArchive)
             assertTrue(decoded[1].isWebArchive)
 
-            val seeded = com.example.world.WorldOfflineStorage.loadOrSeedSavedItems(context)
-            assertTrue(seeded.any { it.type == com.example.world.OfflineItemType.READING_PAGE })
-            assertTrue(seeded.any { it.type == com.example.world.OfflineItemType.GAME })
-
-            val custom = com.example.world.WorldOfflineStorage.saveCustomReadingPage(
-                context = context,
-                title = "Family Notes",
-                bodyText = "Keep track of upcoming family events offline."
-            ).getOrThrow()
-            val savedHtml = com.example.world.WorldOfflineStorage.readSavedHtml(context, custom)
-            assertNotNull(savedHtml)
-            assertTrue(savedHtml!!.contains("Keep track of upcoming family events offline."))
-
-            val afterDelete = com.example.world.WorldOfflineStorage.deleteSavedItem(context, custom.id)
-            assertFalse(afterDelete.any { it.id == custom.id })
-
-            val restored = com.example.world.WorldOfflineStorage.restoreStarterPack(context)
-            assertTrue(restored.any { it.id == "starter_game_2048" })
-            assertTrue(restored.any { it.id == "starter_read_neondra_guide" })
+            val initial = com.example.world.WorldOfflineStorage.loadSavedItems(context)
+            assertTrue(initial.isEmpty())
         }
 }
 
