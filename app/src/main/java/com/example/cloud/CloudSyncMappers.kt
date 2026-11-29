@@ -2,6 +2,7 @@ package com.example.cloud
 
 import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
+import com.example.data.ActivityIdentityMatcher
 import com.example.data.ActivityRecord
 import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
@@ -320,21 +321,8 @@ object CloudSyncMappers {
     }
 
     fun activitySemanticSignature(act: ActivityRecord): String {
-        val dayFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
-        return listOf(
-            FamilyIdentityMatcher.normalizeField(act.name),
-            FamilyIdentityMatcher.normalizeField(act.fatherName),
-            FamilyIdentityMatcher.normalizeField(act.address),
-            dayFmt.format(Date(act.eventDateMillis.coerceAtLeast(0L))),
-            FamilyIdentityMatcher.normalizeField(act.eventType.ifBlank { "شادی" }),
-            FamilyIdentityMatcher.normalizeField(act.eventDetail),
-            ActivityDirection.fromWire(act.direction).wireValue,
-            act.cashAmount.coerceIn(0L, 1_000_000_000L).toString(),
-            act.haarAmount.coerceIn(0L, 1_000_000_000L).toString(),
-            act.salamiAmount.coerceIn(0L, 1_000_000_000L).toString(),
-            act.neondraAmount.coerceIn(0L, 1_000_000_000L).toString(),
-            FamilyIdentityMatcher.normalizeField(act.homeItems)
-        ).joinToString("|")
+        return ActivityIdentityMatcher.saveTimestampSignature(act)
+            ?: ActivityIdentityMatcher.contentSignature(act)
     }
 
     fun eventSemanticSignature(evt: EventEntry): String {
@@ -478,6 +466,14 @@ object CloudSyncMappers {
             famResult.toPush.none { toFirestoreDocId(it.id) == docId }
         }
 
+        val seenPullSaveSigs = normalizedLocalActivities
+            .mapNotNull { ActivityIdentityMatcher.saveTimestampSignature(it) }
+            .toMutableSet()
+        val deduplicatedActivitiesToPull = actResult.toPull.filter { pulled ->
+            val saveSig = ActivityIdentityMatcher.saveTimestampSignature(pulled)
+            saveSig == null || seenPullSaveSigs.add(saveSig)
+        }
+
         return CloudSyncDiff(
             familiesToPush = famResult.toPush + extraFamiliesToPush,
             categoriesToPush = catResult.toPush,
@@ -485,7 +481,7 @@ object CloudSyncMappers {
             eventsToPush = evtResult.toPush + cloudRelinkedEvtsNeedPush,
             familiesToPull = famResult.toPull,
             categoriesToPull = catResult.toPull,
-            activitiesToPull = actResult.toPull,
+            activitiesToPull = deduplicatedActivitiesToPull,
             eventsToPull = evtResult.toPull,
             localFamilyIdRemaps = localFamilyIdRemaps,
             localCategoryIdRemaps = localCategoryIdRemaps,

@@ -1332,5 +1332,92 @@ class LedgerLogicTest {
         assertEquals("cloud_uuid_1", backupPlan.activities.first().familyDocId)
         assertEquals("cloud_act_1", backupPlan.activities.first().id)
     }
+
+    @Test
+    fun `ActivityIdentityMatcher and LocalBackupManager preserve SavedDate SavedTime and prevent duplicate restore`() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 29, 15, 45, 18)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val savedTime1 = cal.timeInMillis
+        val savedTime2 = savedTime1 + 65_000L // 1m 05s later
+
+        val eventDay = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 10, 12, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+
+        val entry1 = ActivityRecord(
+            id = "a1",
+            familyId = "1",
+            name = "Rajab Ali",
+            fatherName = "Ramzan",
+            address = "Kot Ramzan",
+            eventType = "شادی",
+            eventDetail = "Bilal Wedding",
+            eventDateMillis = eventDay,
+            direction = "IN",
+            cashAmount = 5000L,
+            createdAtMillis = savedTime1,
+            updatedAtMillis = savedTime1
+        )
+        val duplicateWithDifferentIdOrCase = entry1.copy(
+            id = "a1_copy",
+            name = "  rajab  ali ",
+            address = "kot ramzan",
+            eventDetail = "bilal wedding",
+            cashAmount = 7000L
+        )
+        val distinctEntrySavedLater = entry1.copy(
+            id = "a2",
+            createdAtMillis = savedTime2,
+            updatedAtMillis = savedTime2
+        )
+
+        val sig1 = com.example.data.ActivityIdentityMatcher.saveTimestampSignature(entry1)
+        val sigDup = com.example.data.ActivityIdentityMatcher.saveTimestampSignature(duplicateWithDifferentIdOrCase)
+        val sigLater = com.example.data.ActivityIdentityMatcher.saveTimestampSignature(distinctEntrySavedLater)
+
+        assertEquals(sig1, sigDup)
+        assertNotEquals(sig1, sigLater)
+
+        val xlsxBytes = com.example.drive.LocalBackupManager.serializeBackupXlsxToBytes(
+            exportedAtMillis = savedTime2,
+            categories = emptyList(),
+            families = emptyList(),
+            activities = listOf(entry1, distinctEntrySavedLater),
+            events = emptyList()
+        )
+        val imported = com.example.drive.LocalBackupManager.parseBackupAuto(xlsxBytes)
+        assertEquals(2, imported.activities.size)
+        assertEquals(savedTime1, imported.activities[0].createdAtMillis)
+        assertEquals(savedTime2, imported.activities[1].createdAtMillis)
+        assertEquals(
+            sig1,
+            com.example.data.ActivityIdentityMatcher.saveTimestampSignature(imported.activities[0])
+        )
+        assertEquals(
+            sigLater,
+            com.example.data.ActivityIdentityMatcher.saveTimestampSignature(imported.activities[1])
+        )
+
+        // Cloud sync also deduplicates cloud entries sharing same name, address, event, date & saved time
+        val cloudDupBundle = com.example.cloud.CloudBundle(
+            activities = listOf(
+                entry1.copy(id = "cloud_1"),
+                duplicateWithDifferentIdOrCase.copy(id = "cloud_2"),
+                distinctEntrySavedLater.copy(id = "cloud_3")
+            )
+        )
+        val syncDiff = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = emptyList(),
+            localCategories = emptyList(),
+            localActivities = listOf(entry1),
+            localEvents = emptyList(),
+            cloud = cloudDupBundle
+        )
+        assertEquals(1, syncDiff.activitiesToPull.size)
+        assertEquals("cloud_3", syncDiff.activitiesToPull.first().id)
+    }
 }
 

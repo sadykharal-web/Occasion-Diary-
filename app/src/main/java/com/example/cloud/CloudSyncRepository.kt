@@ -194,6 +194,36 @@ class CloudSyncRepository(
         }
     }
 
+    suspend fun clearAllCloudData(): Result<Int> {
+        val uid = auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            return Result.failure(IllegalStateException("Please sign in with Google first."))
+        }
+        var activePath = "users/$uid"
+        return try {
+            val collections = listOf("activities", "events", "families", "categories")
+            val refsToDelete = mutableListOf<DocumentReference>()
+            for (collectionName in collections) {
+                activePath = "users/$uid/$collectionName"
+                val snap = userDoc(uid).collection(collectionName).get().await()
+                snap.documents.forEach { doc ->
+                    refsToDelete.add(doc.reference)
+                }
+            }
+            for (chunk in refsToDelete.chunked(BATCH_LIMIT)) {
+                val batch = db.batch()
+                chunk.forEach { docRef -> batch.delete(docRef) }
+                batch.commit().await()
+            }
+            Result.success(refsToDelete.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, activePath, auth)
+            Result.failure(e)
+        }
+    }
+
     suspend fun pushDiffToCloud(
         diff: CloudSyncDiff,
         existingCloud: CloudBundle

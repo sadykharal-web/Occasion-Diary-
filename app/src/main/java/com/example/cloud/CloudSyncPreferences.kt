@@ -63,4 +63,13 @@ object CloudSyncPreferences {
             .putLong(KEY_LAST_BACKUP, millis)
             .apply()
     }
+
+    fun clearSyncTimestamps(context: Context) {
+        context.applicationContext
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .remove(KEY_LAST_SYNC)
+            .remove(KEY_LAST_BACKUP)
+            .apply()
+    }
 }

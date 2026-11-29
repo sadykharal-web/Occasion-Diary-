@@ -83,6 +83,7 @@ fun RemindersScreen(
     onCloudSyncNowClick: () -> Unit = {},
     onCloudBackupClick: () -> Unit = {},
     onCloudRestoreClick: (Boolean) -> Unit = {},
+    onClearCloudDataClick: () -> Unit = {},
     onManageCategoriesClick: () -> Unit,
     onActivityClick: (ActivityRecord) -> Unit,
     onToggleReminder: (ActivityRecord, Boolean) -> Unit,
@@ -354,7 +355,8 @@ fun RemindersScreen(
                     onToggleAutoSync = onToggleAutoSync,
                     onCloudSyncNowClick = onCloudSyncNowClick,
                     onCloudBackupClick = onCloudBackupClick,
-                    onCloudRestoreClick = onCloudRestoreClick
+                    onCloudRestoreClick = onCloudRestoreClick,
+                    onClearCloudDataClick = onClearCloudDataClick
                 )
             }
 

@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import java.util.Calendar
+import java.util.Locale
 import java.util.UUID
 
 enum class ActivityDirection(val wireValue: String, val displayLabel: String, val shortLabel: String) {
@@ -418,6 +420,121 @@ object FamilyIdentityMatcher {
             canonicalCategories = canonical,
             duplicateIdsToDelete = dupIds.distinct(),
             duplicateIdToKeeperId = dupMap
+        )
+    }
+}
+
+object ActivityIdentityMatcher {
+    private fun normalizeField(value: String): String {
+        return FamilyIdentityMatcher.normalizeField(value)
+    }
+
+    private fun formatDay(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis.coerceAtLeast(0L) }
+        return String.format(
+            Locale.ENGLISH,
+            "%04d-%02d-%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH)
+        )
+    }
+
+    private fun formatSavedDateTimeSecond(millis: Long): String {
+        val cal = Calendar.getInstance().apply { timeInMillis = millis.coerceAtLeast(0L) }
+        return String.format(
+            Locale.ENGLISH,
+            "%04d-%02d-%02d %02d:%02d:%02d",
+            cal.get(Calendar.YEAR),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.HOUR_OF_DAY),
+            cal.get(Calendar.MINUTE),
+            cal.get(Calendar.SECOND)
+        )
+    }
+
+    /**
+     * Auto-saved timestamp identity key using:
+     * Name + Address + Event Type + Event Name + Event Date + Auto-Saved Date & Time (second precision).
+     * Returns null if the entry has no explicit saved timestamp (<= 0L).
+     */
+    fun saveTimestampSignature(act: ActivityRecord): String? {
+        if (act.createdAtMillis <= 0L) return null
+        val normName = normalizeField(act.name)
+        if (normName.isEmpty()) return null
+        return listOf(
+            normName,
+            normalizeField(act.address),
+            normalizeField(act.eventType.ifBlank { "شادی" }),
+            normalizeField(act.eventDetail),
+            formatDay(act.eventDateMillis),
+            formatSavedDateTimeSecond(act.createdAtMillis)
+        ).joinToString("|")
+    }
+
+    /**
+     * Full content signature used as fallback when an imported legacy backup has no SavedDate/SavedTime.
+     */
+    fun contentSignature(act: ActivityRecord): String {
+        return listOf(
+            normalizeField(act.name),
+            normalizeField(act.fatherName),
+            normalizeField(act.address),
+            formatDay(act.eventDateMillis),
+            normalizeField(act.eventType.ifBlank { "شادی" }),
+            normalizeField(act.eventDetail),
+            ActivityDirection.fromWire(act.direction).wireValue,
+            act.cashAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.haarAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.salamiAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            act.neondraAmount.coerceIn(0L, 1_000_000_000L).toString(),
+            normalizeField(act.homeItems)
+        ).joinToString("|")
+    }
+
+    data class ActivityDeduplicationPlan(
+        val canonicalActivities: List<ActivityRecord>,
+        val duplicateIdsToDelete: List<String>
+    )
+
+    /**
+     * Identifies exact local duplicate entries sharing both saveTimestampSignature and full contentSignature.
+     */
+    fun planActivityDeduplication(activities: List<ActivityRecord>): ActivityDeduplicationPlan {
+        if (activities.size <= 1) {
+            return ActivityDeduplicationPlan(canonicalActivities = activities, duplicateIdsToDelete = emptyList())
+        }
+        val grouped = linkedMapOf<String, MutableList<ActivityRecord>>()
+        val ungrouped = mutableListOf<ActivityRecord>()
+        activities.forEach { act ->
+            val saveSig = saveTimestampSignature(act)
+            if (saveSig != null) {
+                val strictKey = "$saveSig||${contentSignature(act)}"
+                grouped.getOrPut(strictKey) { mutableListOf() }.add(act)
+            } else {
+                ungrouped.add(act)
+            }
+        }
+        val canonical = mutableListOf<ActivityRecord>()
+        val dupIds = mutableListOf<String>()
+        grouped.values.forEach { cluster ->
+            val sorted = cluster.sortedWith(
+                compareByDescending<ActivityRecord> { !it.familyDocId.isNullOrBlank() }
+                    .thenByDescending { it.reminderEnabled }
+                    .thenByDescending { it.updatedAtMillis }
+                    .thenBy { it.createdAtMillis }
+                    .thenBy { it.id }
+            )
+            canonical.add(sorted.first())
+            sorted.drop(1).forEach { dup ->
+                if (dup.id.isNotBlank()) dupIds.add(dup.id)
+            }
+        }
+        canonical.addAll(ungrouped)
+        return ActivityDeduplicationPlan(
+            canonicalActivities = canonical,
+            duplicateIdsToDelete = dupIds.distinct()
         )
     }
 }

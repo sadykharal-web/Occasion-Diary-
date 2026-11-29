@@ -649,6 +649,56 @@ class LedgerViewModel(
         }
     }
 
+    fun clearCloudData(context: Context) {
+        val repo = cloudSyncRepository ?: return
+        val appContext = context.applicationContext
+        val uid = runCatching { Firebase.auth.currentUser?.uid }.getOrNull()
+        val wasAutoSyncEnabled = _cloudSyncStatus.value.autoSyncEnabled
+        viewModelScope.launch {
+            syncMutex.withLock {
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = true,
+                    statusMessage = null,
+                    errorMessage = null
+                )
+                stopCloudAutoSyncListener()
+                val result = repo.clearAllCloudData()
+                result.onSuccess { deletedCount ->
+                    CloudSyncPreferences.setAutoSyncEnabled(appContext, false)
+                    CloudSyncPreferences.clearSyncTimestamps(appContext)
+                    val msg = if (deletedCount > 0) {
+                        "Deleted $deletedCount records from Cloud storage • Local device data kept safe"
+                    } else {
+                        "Cloud storage is already empty • Local device data kept safe"
+                    }
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        autoSyncEnabled = false,
+                        lastSyncMillis = 0L,
+                        lastBackupMillis = 0L,
+                        statusMessage = msg,
+                        errorMessage = null
+                    )
+                    _actionMessage.value = if (deletedCount > 0) {
+                        "Deleted $deletedCount items from Cloud storage. Offline device data is untouched."
+                    } else {
+                        "Cloud storage is already empty. Offline device data is untouched."
+                    }
+                }.onFailure { err ->
+                    val msg = err.localizedMessage ?: "Failed to clear Cloud storage."
+                    _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                        isBusy = false,
+                        errorMessage = msg
+                    )
+                    _actionMessage.value = msg
+                    if (wasAutoSyncEnabled && !uid.isNullOrBlank()) {
+                        startCloudAutoSyncListener(appContext, uid)
+                    }
+                }
+            }
+        }
+    }
+
     private fun shouldAutoSyncToCloud(): Boolean {
         if (cloudSyncRepository == null || !_cloudSyncStatus.value.autoSyncEnabled) return false
         return runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)

@@ -87,6 +87,7 @@ import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.ReminderStatusBadge
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
@@ -1409,11 +1410,20 @@ internal fun FamilyEntriesBottomSheet(
                                         DirectionPill(direction = record.parsedDirection)
                                         CategoryBadge(label = record.eventType, color = catColor, icon = catIcon)
                                     }
-                                    Text(
-                                        text = formatDisplayDate(record.eventDateMillis),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                    Column(horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = formatDisplayDate(record.eventDateMillis),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        if (record.createdAtMillis > 0L) {
+                                            Text(
+                                                text = "Saved: ${formatDisplayDateTime(record.createdAtMillis)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
                                 }
 
                                 if (record.eventDetail.isNotBlank()) {

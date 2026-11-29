@@ -586,6 +586,9 @@ fun OccasionDiaryAppShell(
                             onCloudRestoreClick = { replaceLocal ->
                                 viewModel.restoreFromCloud(context, replaceLocal)
                             },
+                            onClearCloudDataClick = {
+                                viewModel.clearCloudData(context)
+                            },
                             onManageCategoriesClick = {
                                 navController.navigate(ROUTE_CATEGORIES)
                             },

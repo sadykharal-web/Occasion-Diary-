@@ -65,9 +65,10 @@ class LedgerRepository(
         val currentActivities = dao.getAllActivities().map { it.toDomain() }
         val currentEvents = dao.getAllEvents().map { it.toDomain() }
 
+        val actPlan = ActivityIdentityMatcher.planActivityDeduplication(currentActivities)
         val famPlan = FamilyIdentityMatcher.planFamilyDeduplication(
             families = currentFamilies,
-            activities = currentActivities,
+            activities = actPlan.canonicalActivities,
             events = currentEvents
         )
         val catPlan = FamilyIdentityMatcher.planCategoryDeduplication(
@@ -83,13 +84,18 @@ class LedgerRepository(
         if (famPlan.updatedEvents.isNotEmpty()) {
             dao.upsertEvents(famPlan.updatedEvents.map { it.toEntity() })
         }
+        actPlan.duplicateIdsToDelete.chunked(500).forEach { chunk ->
+            if (chunk.isNotEmpty()) dao.deleteActivitiesByIds(chunk)
+        }
         famPlan.duplicateIdsToDelete.chunked(500).forEach { chunk ->
             if (chunk.isNotEmpty()) dao.deleteFamiliesByIds(chunk)
         }
         catPlan.duplicateIdsToDelete.chunked(500).forEach { chunk ->
             if (chunk.isNotEmpty()) dao.deleteCategoriesByIds(chunk)
         }
-        return famPlan.duplicateIdsToDelete.size + catPlan.duplicateIdsToDelete.size
+        return famPlan.duplicateIdsToDelete.size +
+            catPlan.duplicateIdsToDelete.size +
+            actPlan.duplicateIdsToDelete.size
     }
 
     fun observeActivities(): Flow<List<ActivityRecord>> {
@@ -327,7 +333,7 @@ class LedgerRepository(
                 reminderAtMillis = safeReminderAt,
                 reminderMinutesBefore = safeReminderMinutes,
                 calendarSynced = record.calendarSynced,
-                createdAtMillis = if (isNew) now else record.createdAtMillis,
+                createdAtMillis = if (isNew) now else record.createdAtMillis.takeIf { it > 0L } ?: now,
                 updatedAtMillis = now
             )
             dao.upsertActivity(entity)
@@ -522,28 +528,14 @@ class LedgerRepository(
                 }
             }
 
-            fun activitySignature(act: ActivityRecord): String {
-                return listOf(
-                    FamilyIdentityMatcher.normalizeField(act.name),
-                    FamilyIdentityMatcher.normalizeField(act.fatherName),
-                    FamilyIdentityMatcher.normalizeField(act.address),
-                    dayFmt.format(Date(act.eventDateMillis.coerceAtLeast(0L))),
-                    FamilyIdentityMatcher.normalizeField(act.eventType.ifBlank { "شادی" }),
-                    FamilyIdentityMatcher.normalizeField(act.eventDetail),
-                    ActivityDirection.fromWire(act.direction).wireValue,
-                    act.cashAmount.coerceIn(0L, 1_000_000_000L).toString(),
-                    act.haarAmount.coerceIn(0L, 1_000_000_000L).toString(),
-                    act.salamiAmount.coerceIn(0L, 1_000_000_000L).toString(),
-                    act.neondraAmount.coerceIn(0L, 1_000_000_000L).toString(),
-                    FamilyIdentityMatcher.normalizeField(act.homeItems)
-                ).joinToString("|")
-            }
-
             val existingActIds = existingActivities.map { it.id }.toSet()
-            val existingActSigCounts = mutableMapOf<String, Int>()
+            val seenSaveTimestampSigs = existingActivities
+                .mapNotNull { ActivityIdentityMatcher.saveTimestampSignature(it) }
+                .toMutableSet()
+            val existingActContentSigCounts = mutableMapOf<String, Int>()
             existingActivities.forEach { existing ->
-                val sig = activitySignature(existing)
-                existingActSigCounts[sig] = (existingActSigCounts[sig] ?: 0) + 1
+                val contentSig = ActivityIdentityMatcher.contentSignature(existing)
+                existingActContentSigCounts[contentSig] = (existingActContentSigCounts[contentSig] ?: 0) + 1
             }
 
             val newActEntities = mutableListOf<ActivityEntity>()
@@ -552,11 +544,18 @@ class LedgerRepository(
                 if (cleanName.isEmpty()) return@forEach
                 if (act.id.isNotBlank() && act.id in existingActIds) return@forEach
 
-                val sig = activitySignature(act)
-                val remainingExisting = existingActSigCounts[sig] ?: 0
-                if (remainingExisting > 0) {
-                    existingActSigCounts[sig] = remainingExisting - 1
-                    return@forEach
+                val saveSig = ActivityIdentityMatcher.saveTimestampSignature(act)
+                if (saveSig != null) {
+                    if (!seenSaveTimestampSigs.add(saveSig)) {
+                        return@forEach
+                    }
+                } else {
+                    val contentSig = ActivityIdentityMatcher.contentSignature(act)
+                    val remainingExisting = existingActContentSigCounts[contentSig] ?: 0
+                    if (remainingExisting > 0) {
+                        existingActContentSigCounts[contentSig] = remainingExisting - 1
+                        return@forEach
+                    }
                 }
 
                 val cleanFather = act.fatherName.trim().take(100)
@@ -604,6 +603,8 @@ class LedgerRepository(
                     resolution.familyProfile
                 }
 
+                val resolvedSavedAt = act.createdAtMillis.takeIf { it > 0L } ?: now
+                val resolvedUpdatedAt = act.updatedAtMillis.takeIf { it > 0L } ?: resolvedSavedAt
                 val entity = ActivityEntity(
                     id = act.id.ifBlank { UUID.randomUUID().toString() },
                     familyDocId = resolvedFamily.id,
@@ -624,11 +625,13 @@ class LedgerRepository(
                     reminderAtMillis = if (act.reminderEnabled) act.reminderAtMillis.coerceAtLeast(0L) else 0L,
                     reminderMinutesBefore = act.reminderMinutesBefore.coerceIn(0L, 10080L),
                     calendarSynced = act.calendarSynced,
-                    createdAtMillis = now,
-                    updatedAtMillis = now
+                    createdAtMillis = resolvedSavedAt,
+                    updatedAtMillis = resolvedUpdatedAt
                 )
+                val savedDomain = entity.toDomain()
+                ActivityIdentityMatcher.saveTimestampSignature(savedDomain)?.let { seenSaveTimestampSigs.add(it) }
                 newActEntities.add(entity)
-                workingActivities.add(entity.toDomain())
+                workingActivities.add(savedDomain)
                 importedCount++
             }
 
@@ -1043,25 +1046,50 @@ class LedgerRepository(
 
         val existingActs = dao.getAllActivities().map { it.toDomain() }
         val existingActsById = existingActs.associateBy { it.id }
-        val unmatchedExistingActsBySig = linkedMapOf<String, ArrayDeque<ActivityRecord>>()
+        val existingActsBySaveSig = linkedMapOf<String, ActivityRecord>()
+        val unmatchedExistingActsByContentSig = linkedMapOf<String, ArrayDeque<ActivityRecord>>()
         existingActs.forEach { act ->
-            unmatchedExistingActsBySig
-                .getOrPut(CloudSyncMappers.activitySemanticSignature(act)) { ArrayDeque() }
+            ActivityIdentityMatcher.saveTimestampSignature(act)?.let { saveSig ->
+                existingActsBySaveSig.putIfAbsent(saveSig, act)
+            }
+            unmatchedExistingActsByContentSig
+                .getOrPut(ActivityIdentityMatcher.contentSignature(act)) { ArrayDeque() }
                 .addLast(act)
         }
-        val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.map { act ->
+        val processedIncomingSaveSigs = mutableSetOf<String>()
+        val actEntities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }.mapNotNull { act ->
+            val saveSig = ActivityIdentityMatcher.saveTimestampSignature(act)
+            if (saveSig != null && !processedIncomingSaveSigs.add(saveSig)) {
+                return@mapNotNull null
+            }
             val remappedFamDocId = act.familyDocId?.takeIf { it.isNotBlank() }?.let { rawDocId ->
                 famIdRemap[rawDocId] ?: famIdRemap[CloudSyncMappers.toFirestoreDocId(rawDocId)] ?: rawDocId
             }
-            val matchedById = existingActsById[act.id]
-            val targetId = if (matchedById != null) {
-                matchedById.id
-            } else {
-                val sigMatch = unmatchedExistingActsBySig[CloudSyncMappers.activitySemanticSignature(act)]
+            val matchedExisting = existingActsById[act.id]
+                ?: saveSig?.let { existingActsBySaveSig[it] }
+                ?: unmatchedExistingActsByContentSig[ActivityIdentityMatcher.contentSignature(act)]
                     ?.removeFirstOrNull()
-                sigMatch?.id ?: act.id
+
+            if (matchedExisting != null) {
+                val mergedCreatedAt = listOf(matchedExisting.createdAtMillis, act.createdAtMillis)
+                    .filter { it > 0L }
+                    .minOrNull() ?: System.currentTimeMillis()
+                val chosen = if (matchedExisting.updatedAtMillis > act.updatedAtMillis) {
+                    matchedExisting.copy(
+                        familyDocId = remappedFamDocId ?: matchedExisting.familyDocId,
+                        createdAtMillis = mergedCreatedAt
+                    )
+                } else {
+                    act.copy(
+                        id = matchedExisting.id,
+                        familyDocId = remappedFamDocId,
+                        createdAtMillis = mergedCreatedAt
+                    )
+                }
+                chosen.toEntity()
+            } else {
+                act.copy(familyDocId = remappedFamDocId).toEntity()
             }
-            act.copy(id = targetId, familyDocId = remappedFamDocId).toEntity()
         }
 
         val existingEvts = dao.getAllEvents().map { it.toDomain() }
@@ -1104,7 +1132,14 @@ class LedgerRepository(
         return try {
             val validFamilies = families.filter { it.id.isNotBlank() && it.name.isNotBlank() }
             val validCategories = categories.filter { it.id.isNotBlank() && it.name.isNotBlank() }
-            val validActivities = activities.filter { it.id.isNotBlank() && it.name.isNotBlank() }
+            val seenReplaceSaveSigs = mutableSetOf<String>()
+            val validActivities = activities
+                .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                .sortedByDescending { it.updatedAtMillis }
+                .filter { act ->
+                    val saveSig = ActivityIdentityMatcher.saveTimestampSignature(act)
+                    saveSig == null || seenReplaceSaveSigs.add(saveSig)
+                }
             val validEvents = events.filter { it.id.isNotBlank() && it.title.isNotBlank() }
 
             val famPlan = FamilyIdentityMatcher.planFamilyDeduplication(

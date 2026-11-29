@@ -87,6 +87,18 @@ fun formatDisplayTime(millis: Long): String {
     return SimpleDateFormat("hh:mm a", Locale.ENGLISH).format(Date(millis))
 }
 
+fun formatDisplayTimeWithSeconds(millis: Long): String {
+    return SimpleDateFormat("hh:mm:ss a", Locale.ENGLISH).format(Date(millis))
+}
+
+fun formatDisplayDateTime(millis: Long): String {
+    return SimpleDateFormat("dd-MM-yyyy • hh:mm:ss a", Locale.ENGLISH).format(Date(millis))
+}
+
+fun formatDisplayDateTimeShort(millis: Long): String {
+    return SimpleDateFormat("dd-MM-yyyy • hh:mm a", Locale.ENGLISH).format(Date(millis))
+}
+
 fun formatReminderOffsetLabel(minutesBefore: Long): String {
     return when (minutesBefore) {
         0L -> "At event time"

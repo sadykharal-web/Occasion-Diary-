@@ -64,6 +64,7 @@ import com.example.reminders.CalendarIntentHelper
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
 import com.example.ui.theme.NotoArabicFamily
@@ -221,6 +222,12 @@ fun ActivityDetailScreen(
                             label = "Event Date",
                             value = formatDisplayDate(record.eventDateMillis)
                         )
+                        if (record.createdAtMillis > 0L) {
+                            DetailFieldRow(
+                                label = "Saved Date & Time",
+                                value = formatDisplayDateTime(record.createdAtMillis)
+                            )
+                        }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(

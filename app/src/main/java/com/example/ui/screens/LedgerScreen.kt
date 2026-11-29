@@ -38,6 +38,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -96,6 +97,7 @@ import com.example.ui.components.HeroLedgerSummaryCard
 import com.example.ui.components.ReminderStatusBadge
 import com.example.ui.components.adaptiveCategoryColor
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
@@ -1572,6 +1574,26 @@ private fun ActivitySummaryCard(
                     fontWeight = FontWeight.Bold
                 )
             }
+
+            if (record.createdAtMillis > 0L) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Schedule,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = "Saved: ${formatDisplayDateTime(record.createdAtMillis)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontFamily = JakartaSansFamily
+                    )
+                }
+            }
         }
     }
 }
@@ -1889,12 +1911,22 @@ private fun SameDateEventGroupCard(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = formatDisplayDate(entry.eventDateMillis),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    fontFamily = JakartaSansFamily
-                                )
+                                Column {
+                                    Text(
+                                        text = formatDisplayDate(entry.eventDateMillis),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontFamily = JakartaSansFamily
+                                    )
+                                    if (entry.createdAtMillis > 0L) {
+                                        Text(
+                                            text = "Saved: ${formatDisplayDateTime(entry.createdAtMillis)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                                            fontFamily = JakartaSansFamily
+                                        )
+                                    }
+                                }
                                 Text(
                                     text = "Amount: ${formatNeondraAmount(entry.totalAmount)}",
                                     style = MaterialTheme.typography.titleSmall,

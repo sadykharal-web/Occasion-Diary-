@@ -19,9 +19,11 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.CloudUpload
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,9 +57,11 @@ fun CloudSyncBackupCard(
     onCloudSyncNowClick: () -> Unit,
     onCloudBackupClick: () -> Unit,
     onCloudRestoreClick: (replaceLocal: Boolean) -> Unit,
+    onClearCloudDataClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showRestoreDialog by remember { mutableStateOf(false) }
+    var showClearCloudDialog by remember { mutableStateOf(false) }
 
     if (showRestoreDialog) {
         AlertDialog(
@@ -102,6 +106,54 @@ fun CloudSyncBackupCard(
                     ) {
                         Text("Replace")
                     }
+                }
+            }
+        )
+    }
+
+    if (showClearCloudDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearCloudDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error
+                )
+            },
+            title = {
+                Text(
+                    text = "Delete Cloud Storage Data?",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    text = "This will permanently delete all families, entries, events, and event types stored in your Google Cloud Sync storage.\n\n" +
+                        "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off."
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearCloudDialog = false
+                        onClearCloudDataClick()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError
+                    ),
+                    modifier = Modifier.testTag("cloud_clear_confirm_button")
+                ) {
+                    Text("Delete Cloud Data")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearCloudDialog = false },
+                    modifier = Modifier.testTag("cloud_clear_cancel_button")
+                ) {
+                    Text("Cancel")
                 }
             }
         )
@@ -355,21 +407,45 @@ fun CloudSyncBackupCard(
                     }
                 }
 
-                TextButton(
-                    onClick = onCloudSignOutClick,
-                    enabled = !status.isBusy,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .heightIn(min = 48.dp)
-                        .testTag("cloud_sign_out_button")
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Sign Out")
+                    TextButton(
+                        onClick = { showClearCloudDialog = true },
+                        enabled = !status.isBusy,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cloud_clear_data_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Clear Cloud Data")
+                    }
+
+                    TextButton(
+                        onClick = onCloudSignOutClick,
+                        enabled = !status.isBusy,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("cloud_sign_out_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Sign Out")
+                    }
                 }
             }
         }

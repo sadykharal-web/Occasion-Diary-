@@ -127,6 +127,7 @@ object LocalBackupManager {
         @Suppress("UNUSED_PARAMETER") events: List<EventEntry>
     ): ByteArray {
         val dateFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
+        val savedTimeFmt = SimpleDateFormat("hh:mm:ss a", Locale.ENGLISH)
 
         val ledgerHeaders = listOf(
             "FN",
@@ -136,6 +137,8 @@ object LocalBackupManager {
             "EventType",
             "Event Name",
             "EventDate",
+            "SavedDate",
+            "SavedTime",
             "Direction",
             "HomeItems",
             "CashAmount",
@@ -145,6 +148,10 @@ object LocalBackupManager {
             "TotalAmount"
         )
         val ledgerRows = activities.map { act ->
+            val savedAt = act.createdAtMillis.takeIf { it > 0L }
+                ?: act.updatedAtMillis.takeIf { it > 0L }
+                ?: act.eventDateMillis.takeIf { it > 0L }
+                ?: exportedAtMillis
             listOf(
                 CellValue.Text(act.familyId),
                 CellValue.Text(act.name),
@@ -153,6 +160,8 @@ object LocalBackupManager {
                 CellValue.Text(act.eventType),
                 CellValue.Text(act.eventDetail),
                 CellValue.Text(dateFmt.format(Date(act.eventDateMillis))),
+                CellValue.Text(dateFmt.format(Date(savedAt))),
+                CellValue.Text(savedTimeFmt.format(Date(savedAt))),
                 CellValue.Text(act.direction),
                 CellValue.Text(act.homeItems),
                 CellValue.Number(act.cashAmount),
@@ -244,6 +253,13 @@ object LocalBackupManager {
                 rawNeondra
             }
 
+            val savedMillis = resolveRowSavedDateTimeMillisOrNull(
+                rawDate = row.cell("saveddate", "entrysaveddate"),
+                rawTime = row.cell("savedtime", "entrysavedtime", "time"),
+                rawCombined = row.cell("saveddatetime", "savedat", "createdat"),
+                rawMillis = row.cellLong("createdatmillis", -1L)
+            ) ?: 0L
+
             ActivityRecord(
                 id = "",
                 familyDocId = null,
@@ -263,7 +279,9 @@ object LocalBackupManager {
                 reminderEnabled = row.cellBool("reminderenabled", false),
                 reminderAtMillis = row.cellLong("reminderatmillis", 0L),
                 reminderMinutesBefore = row.cellLong("reminderminutesbefore", 0L),
-                calendarSynced = row.cellBool("calendarsynced", false)
+                calendarSynced = row.cellBool("calendarsynced", false),
+                createdAtMillis = savedMillis,
+                updatedAtMillis = savedMillis
             )
         }
 
@@ -385,6 +403,8 @@ object LocalBackupManager {
                     put("reminderAtMillis", act.reminderAtMillis)
                     put("reminderMinutesBefore", act.reminderMinutesBefore)
                     put("calendarSynced", act.calendarSynced)
+                    put("createdAtMillis", act.createdAtMillis)
+                    put("updatedAtMillis", act.updatedAtMillis)
                 }
             )
         }
@@ -470,7 +490,9 @@ object LocalBackupManager {
                         reminderEnabled = obj.optBoolean("reminderEnabled", false),
                         reminderAtMillis = obj.optLong("reminderAtMillis", 0L),
                         reminderMinutesBefore = obj.optLong("reminderMinutesBefore", 0L),
-                        calendarSynced = obj.optBoolean("calendarSynced", false)
+                        calendarSynced = obj.optBoolean("calendarSynced", false),
+                        createdAtMillis = obj.optLong("createdAtMillis", 0L).coerceAtLeast(0L),
+                        updatedAtMillis = obj.optLong("updatedAtMillis", 0L).coerceAtLeast(0L)
                     )
                 )
             }
@@ -1027,5 +1049,91 @@ object LocalBackupManager {
             }
         }
         return null
+    }
+
+    private fun resolveRowSavedDateTimeMillisOrNull(
+        rawDate: String,
+        rawTime: String,
+        rawCombined: String,
+        rawMillis: Long
+    ): Long? {
+        if (rawMillis > 0L) return rawMillis
+
+        val cleanCombined = rawCombined.trim()
+        if (cleanCombined.isNotEmpty()) {
+            val serial = cleanCombined.toDoubleOrNull()
+            if (serial != null && serial in 20_000.0..100_000.0) {
+                val wholeDays = serial.toInt()
+                val dayFractionMillis = Math.round((serial - wholeDays) * 86_400_000.0)
+                val cal = java.util.Calendar.getInstance().apply {
+                    set(1899, java.util.Calendar.DECEMBER, 30, 0, 0, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                    add(java.util.Calendar.DAY_OF_YEAR, wholeDays)
+                    add(java.util.Calendar.MILLISECOND, dayFractionMillis.toInt())
+                }
+                return cal.timeInMillis
+            }
+            val combinedPatterns = listOf(
+                "dd-MM-yyyy hh:mm:ss a",
+                "dd-MM-yyyy h:mm:ss a",
+                "dd-MM-yyyy HH:mm:ss",
+                "dd-MM-yyyy hh:mm a",
+                "dd-MM-yyyy HH:mm",
+                "dd/MM/yyyy hh:mm:ss a",
+                "dd/MM/yyyy HH:mm:ss",
+                "yyyy-MM-dd HH:mm:ss",
+                "yyyy-MM-dd'T'HH:mm:ss"
+            )
+            for (pattern in combinedPatterns) {
+                val fmt = SimpleDateFormat(pattern, Locale.ENGLISH).apply { isLenient = false }
+                val parsed = runCatching { fmt.parse(cleanCombined)?.time }.getOrNull()
+                if (parsed != null) return parsed
+            }
+        }
+
+        val parsedDateMillis = parseDateOrNull(rawDate) ?: return null
+        val cal = java.util.Calendar.getInstance().apply {
+            timeInMillis = parsedDateMillis
+            set(java.util.Calendar.HOUR_OF_DAY, 0)
+            set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+
+        val cleanTime = rawTime.trim()
+        if (cleanTime.isEmpty()) {
+            return cal.timeInMillis
+        }
+
+        val serialTime = cleanTime.toDoubleOrNull()
+        if (serialTime != null && serialTime >= 0.0 && serialTime < 1.0) {
+            val dayMillis = Math.round(serialTime * 86_400_000.0).toInt()
+            cal.add(java.util.Calendar.MILLISECOND, dayMillis)
+            return cal.timeInMillis
+        }
+
+        val timePatterns = listOf(
+            "hh:mm:ss a",
+            "h:mm:ss a",
+            "hh:mm a",
+            "h:mm a",
+            "HH:mm:ss",
+            "H:mm:ss",
+            "HH:mm",
+            "H:mm"
+        )
+        for (pattern in timePatterns) {
+            val fmt = SimpleDateFormat(pattern, Locale.ENGLISH).apply { isLenient = false }
+            val parsedTime = runCatching { fmt.parse(cleanTime) }.getOrNull()
+            if (parsedTime != null) {
+                val tCal = java.util.Calendar.getInstance().apply { time = parsedTime }
+                cal.set(java.util.Calendar.HOUR_OF_DAY, tCal.get(java.util.Calendar.HOUR_OF_DAY))
+                cal.set(java.util.Calendar.MINUTE, tCal.get(java.util.Calendar.MINUTE))
+                cal.set(java.util.Calendar.SECOND, tCal.get(java.util.Calendar.SECOND))
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                return cal.timeInMillis
+            }
+        }
+        return cal.timeInMillis
     }
 }

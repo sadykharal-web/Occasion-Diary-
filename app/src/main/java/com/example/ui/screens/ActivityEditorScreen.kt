@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -96,6 +97,8 @@ import com.example.ui.components.AutoCompleteDropdownField
 import com.example.ui.components.DropdownOptionItem
 import com.example.ui.components.adaptiveCategoryColor
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.formatDisplayDateTime
+import com.example.ui.components.formatDisplayDateTimeShort
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
 import com.example.ui.theme.LocalAppDarkTheme
@@ -685,6 +688,39 @@ fun ActivityEditorScreen(
                             Text("Event Date: ${formatDisplayDate(eventDateMillis)}")
                         }
 
+                        val displaySavedMillis = remember(initialRecord) {
+                            initialRecord?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("editor_auto_save_datetime")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = if (isEditing && initialRecord != null && initialRecord.createdAtMillis > 0L) {
+                                        "Saved Date & Time: ${formatDisplayDateTime(displaySavedMillis)}"
+                                    } else {
+                                        "Auto-Save Date & Time: ${formatDisplayDateTimeShort(displaySavedMillis)} (auto-saved)"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
                         Text(
                             text = "Transaction Direction (In / Out)",
                             style = MaterialTheme.typography.labelLarge
@@ -1137,7 +1173,9 @@ fun ActivityEditorScreen(
                             reminderEnabled = reminderEnabled,
                             reminderAtMillis = reminderAt,
                             reminderMinutesBefore = if (reminderEnabled) reminderMinutesBefore else 0L,
-                            calendarSynced = (initialRecord?.calendarSynced ?: false) || alsoOpenDeviceCalendar
+                            calendarSynced = (initialRecord?.calendarSynced ?: false) || alsoOpenDeviceCalendar,
+                            createdAtMillis = initialRecord?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                            updatedAtMillis = System.currentTimeMillis()
                         )
                         if (alsoOpenDeviceCalendar) {
                             runCatching {
