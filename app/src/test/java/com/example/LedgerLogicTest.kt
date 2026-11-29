@@ -1067,4 +1067,46 @@ class LedgerLogicTest {
         assertEquals(setOf("f1", "f3"), diff.familiesToPush.map { it.id }.toSet())
         assertEquals(setOf("f2", "f4"), diff.familiesToPull.map { it.id }.toSet())
     }
+
+    @Test
+    fun `buildBalanceTrendPoints aggregates gifts given vs received chronologically with cumulative net`() {
+        val cal = Calendar.getInstance().apply {
+            set(2026, Calendar.NOVEMBER, 1, 10, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val day1 = cal.timeInMillis
+        val day10 = day1 + TimeUnit.DAYS.toMillis(9)
+        val now = day1 + TimeUnit.DAYS.toMillis(20)
+
+        val records = listOf(
+            ActivityRecord(id = "a1", name = "Ali", direction = "IN", cashAmount = 5000L, eventDateMillis = day1),
+            ActivityRecord(id = "a2", name = "Bilal", direction = "OUT", neondraAmount = 2000L, eventDateMillis = day1 + 3_600_000L),
+            ActivityRecord(id = "a3", name = "Usman", direction = "OUT", cashAmount = 6000L, eventDateMillis = day10),
+            ActivityRecord(id = "a4", name = "Old", direction = "IN", cashAmount = 1000L, eventDateMillis = day1 - TimeUnit.DAYS.toMillis(250))
+        )
+
+        val allPoints = com.example.ui.components.buildBalanceTrendPoints(
+            activities = records,
+            timeRange = com.example.ui.components.TrendTimeRange.ALL,
+            nowMillis = now
+        )
+        assertEquals(2, allPoints.size)
+        assertEquals(1000L, allPoints[0].cumulativeNet)
+        assertEquals(5000L, allPoints[1].receivedIn)
+        assertEquals(8000L, allPoints[1].givenOut)
+        assertEquals(-2000L, allPoints[1].cumulativeNet)
+
+        val recentPoints = com.example.ui.components.buildBalanceTrendPoints(
+            activities = records,
+            timeRange = com.example.ui.components.TrendTimeRange.THIRTY_DAYS,
+            nowMillis = now
+        )
+        assertEquals(2, recentPoints.size)
+        assertEquals(5000L, recentPoints[0].receivedIn)
+        assertEquals(2000L, recentPoints[0].givenOut)
+        assertEquals(3000L, recentPoints[0].cumulativeNet)
+        assertEquals(0L, recentPoints[1].receivedIn)
+        assertEquals(6000L, recentPoints[1].givenOut)
+        assertEquals(-3000L, recentPoints[1].cumulativeNet)
+    }
 }

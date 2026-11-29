@@ -77,7 +77,7 @@ object GoogleAuthHelper {
         scope: CoroutineScope,
         onAuthSuccess: () -> Unit,
         onAuthError: (String) -> Unit,
-        onAuthCancelled: () -> Unit = {}
+        onAuthCancelled: (String?) -> Unit = {}
     ) {
         val clientId = try {
             context.getString(R.string.default_web_client_id)
@@ -108,7 +108,7 @@ object GoogleAuthHelper {
                 }
             } catch (e: GetCredentialCancellationException) {
                 Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
-                onAuthCancelled()
+                onAuthCancelled(e.message)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

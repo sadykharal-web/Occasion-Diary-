@@ -97,6 +97,7 @@ import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.data.UiState
+import com.example.ui.components.BalanceTrendsChartCard
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.HeroLedgerSummaryCard
@@ -758,6 +759,10 @@ fun LedgerScreen(
                     ) {
                         item(key = "hero_summary") {
                             HeroLedgerSummaryCard(summary = data.summary)
+                        }
+
+                        item(key = "balance_trends_chart") {
+                            BalanceTrendsChartCard(activities = periodBaseActivities)
                         }
 
                         item(key = "quick_actions_row") {

@@ -568,7 +568,7 @@ fun OccasionDiaryAppShell(
                                     scope = authScope,
                                     onAuthSuccess = { viewModel.onCloudSignInSuccess(context) },
                                     onAuthError = { msg -> viewModel.onCloudSignInError(msg) },
-                                    onAuthCancelled = { viewModel.onCloudSignInCancelled() }
+                                    onAuthCancelled = { reason -> viewModel.onCloudSignInCancelled(reason) }
                                 )
                             },
                             onCloudSignOutClick = {

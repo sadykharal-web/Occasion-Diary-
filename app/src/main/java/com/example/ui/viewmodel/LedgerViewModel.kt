@@ -380,9 +380,16 @@ class LedgerViewModel(
         )
     }
 
-    fun onCloudSignInCancelled() {
+    fun onCloudSignInCancelled(reason: String? = null) {
+        val detail = reason?.trim().orEmpty()
+        val statusMsg = if (detail.isNotEmpty() && !detail.equals("Activity is cancelled by the user.", ignoreCase = true)) {
+            "Sign-in did not complete ($detail). Please check your Google account and network."
+        } else {
+            "Sign-in cancelled. Select a Google account to connect Cloud Sync."
+        }
         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
-            isSigningIn = false
+            isSigningIn = false,
+            statusMessage = statusMsg
         )
     }
 
@@ -548,7 +555,6 @@ class LedgerViewModel(
 
     fun syncNow(context: Context) {
         val repo = cloudSyncRepository ?: return
-        val currentData = (dashboardState.value as? UiState.Success)?.data ?: return
         val appContext = context.applicationContext
         viewModelScope.launch {
             _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
@@ -556,6 +562,8 @@ class LedgerViewModel(
                 statusMessage = null,
                 errorMessage = null
             )
+            val currentData = (dashboardState.value as? UiState.Success)?.data
+                ?: (dashboardState.first { it is UiState.Success } as UiState.Success).data
             val fetchRes = repo.fetchCloudBundle()
             fetchRes.onSuccess { cloudBundle ->
                 val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
