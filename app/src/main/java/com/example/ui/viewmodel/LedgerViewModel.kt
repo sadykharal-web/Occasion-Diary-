@@ -33,6 +33,7 @@ import com.example.ui.theme.ThemePreferences
 import androidx.credentials.CredentialManager
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -294,7 +295,6 @@ class LedgerViewModel(
                         userId = null,
                         userEmail = null,
                         userDisplayName = null,
-                        isSigningIn = false,
                         isBusy = false
                     )
                 } else {
@@ -383,12 +383,13 @@ class LedgerViewModel(
     fun onCloudSignInCancelled(reason: String? = null) {
         val detail = reason?.trim().orEmpty()
         val statusMsg = if (detail.isNotEmpty() && !detail.equals("Activity is cancelled by the user.", ignoreCase = true)) {
-            "Sign-in did not complete ($detail). Please check your Google account and network."
+            "Sign-in did not complete ($detail). Please verify your Google account and network."
         } else {
-            "Sign-in cancelled. Select a Google account to connect Cloud Sync."
+            "Sign-in was cancelled before completion. Ensure a Google account is active on this device and try again."
         }
         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
             isSigningIn = false,
+            isBusy = false,
             statusMessage = statusMsg
         )
     }
@@ -396,14 +397,16 @@ class LedgerViewModel(
     fun onCloudSignInError(message: String) {
         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
             isSigningIn = false,
+            isBusy = false,
             errorMessage = message
         )
         _actionMessage.value = message
     }
 
-    fun onCloudSignInSuccess(context: Context) {
+    fun onCloudSignInSuccess(context: Context, signedInUser: FirebaseUser? = null) {
         val appContext = context.applicationContext
-        val user = runCatching { Firebase.auth.currentUser }.getOrNull()
+        startObservingCloudAuth(appContext)
+        val user = signedInUser ?: runCatching { Firebase.auth.currentUser }.getOrNull()
         val autoEnabled = CloudSyncPreferences.isAutoSyncEnabled(appContext)
         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
             isSignedIn = user != null,
@@ -562,8 +565,18 @@ class LedgerViewModel(
                 statusMessage = null,
                 errorMessage = null
             )
-            val currentData = (dashboardState.value as? UiState.Success)?.data
-                ?: (dashboardState.first { it is UiState.Success } as UiState.Success).data
+            val resolvedState = (dashboardState.value as? UiState.Success)
+                ?: (dashboardState.first { it !is UiState.Loading } as? UiState.Success)
+            if (resolvedState == null) {
+                val errMsg = "Local ledger data is unavailable for sync."
+                _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
+                    isBusy = false,
+                    errorMessage = errMsg
+                )
+                _actionMessage.value = errMsg
+                return@launch
+            }
+            val currentData = resolvedState.data
             val fetchRes = repo.fetchCloudBundle()
             fetchRes.onSuccess { cloudBundle ->
                 val diff = CloudSyncMappers.computeBidirectionalSyncDiff(

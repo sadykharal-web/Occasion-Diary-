@@ -30,7 +30,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
@@ -40,21 +39,16 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,7 +66,6 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,7 +90,6 @@ import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.data.UiState
-import com.example.ui.components.BalanceTrendsChartCard
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.HeroLedgerSummaryCard
@@ -523,27 +515,11 @@ fun LedgerScreen(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
-    var showDateRangeDialog by remember { mutableStateOf(false) }
     var viewMode by rememberSaveable { mutableStateOf(EventsSectionViewMode.FAMILIES) }
     var showSortMenu by remember { mutableStateOf(false) }
     var inspectingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
     var editingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
     var deletingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
-
-    if (showDateRangeDialog) {
-        LedgerDateRangePickerDialog(
-            initialFilter = dateRangeFilter,
-            onDismiss = { showDateRangeDialog = false },
-            onClear = {
-                onClearDateRange()
-                showDateRangeDialog = false
-            },
-            onApply = { startMillis, endMillis ->
-                onDateRangeChange(startMillis, endMillis, null)
-                showDateRangeDialog = false
-            }
-        )
-    }
 
     val successData = (state as? UiState.Success)?.data
     editingFamily?.let { famToEdit ->
@@ -686,25 +662,6 @@ fun LedgerScreen(
                         )
                     }
 
-                    val periodBaseActivities = remember(
-                        data.activities,
-                        searchQuery,
-                        selectedAddress,
-                        selectedEventTypes,
-                        dateRangeFilter,
-                        sortOrder
-                    ) {
-                        filterLedgerActivities(
-                            activities = data.activities,
-                            searchQuery = searchQuery,
-                            selectedFilter = LedgerFilter.ALL,
-                            selectedAddress = selectedAddress,
-                            dateRangeFilter = dateRangeFilter,
-                            selectedEventTypes = selectedEventTypes,
-                            sortOrder = sortOrder
-                        )
-                    }
-
                     val sameDateEventLists = remember(filteredList, sortOrder) {
                         buildSameDateEventLists(filteredList, sortOrder)
                     }
@@ -731,12 +688,6 @@ fun LedgerScreen(
                         )
                     }
 
-                    val availableEventTypes = remember(data.catalog.eventTypes, data.activities) {
-                        (data.catalog.eventTypes + data.activities.map { it.eventType.trim() })
-                            .filter { it.isNotEmpty() }
-                            .distinct()
-                    }
-
                     val hasAnyActiveFilterOrSort = selectedFilter != LedgerFilter.ALL ||
                         selectedAddress != null ||
                         selectedEventTypes.isNotEmpty() ||
@@ -759,10 +710,6 @@ fun LedgerScreen(
                     ) {
                         item(key = "hero_summary") {
                             HeroLedgerSummaryCard(summary = data.summary)
-                        }
-
-                        item(key = "balance_trends_chart") {
-                            BalanceTrendsChartCard(activities = periodBaseActivities)
                         }
 
                         item(key = "quick_actions_row") {
@@ -952,121 +899,6 @@ fun LedgerScreen(
                                                     )
                                                 }
                                             }
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    LedgerFilter.entries.forEach { filter ->
-                                        FilterChip(
-                                            selected = selectedFilter == filter,
-                                            onClick = { onFilterChange(filter) },
-                                            label = { Text(filter.label) },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        )
-                                    }
-                                }
-
-                                DateRangeFilterBar(
-                                    dateRangeFilter = dateRangeFilter,
-                                    periodActivities = periodBaseActivities,
-                                    onOpenPicker = { showDateRangeDialog = true },
-                                    onApplyPreset = onDateRangeChange,
-                                    onClearDateRange = onClearDateRange
-                                )
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    AssistChip(
-                                        onClick = onManageCategoriesClick,
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Tune,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        },
-                                        label = { Text("Event Types") },
-                                        modifier = Modifier.testTag("manage_categories_chip")
-                                    )
-                                    FilterChip(
-                                        selected = selectedEventTypes.isEmpty(),
-                                        onClick = onClearEventTypeFilters,
-                                        label = { Text("All Event Types") },
-                                        modifier = Modifier.testTag("event_type_filter_all")
-                                    )
-                                    availableEventTypes.forEach { catName ->
-                                        val isSelected = selectedEventTypes.any { it.equals(catName, ignoreCase = true) }
-                                        val (rawCatColor, catIcon) = data.catalog.resolveCategoryVisual(catName)
-                                        val catColor = adaptiveCategoryColor(rawCatColor, isDark)
-                                        FilterChip(
-                                            selected = isSelected,
-                                            onClick = { onToggleEventTypeFilter(catName) },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = if (isSelected) Icons.Rounded.Check else catIcon,
-                                                    contentDescription = null,
-                                                    tint = catColor,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = catName,
-                                                    fontFamily = NotoArabicFamily,
-                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                                                )
-                                            },
-                                            colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = catColor.copy(alpha = if (isDark) 0.24f else 0.16f),
-                                                selectedLabelColor = catColor
-                                            ),
-                                            modifier = Modifier.testTag("event_type_filter_$catName")
-                                        )
-                                    }
-                                }
-
-                                if (data.catalog.addresses.isNotEmpty()) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.LocationOn,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        FilterChip(
-                                            selected = selectedAddress == null,
-                                            onClick = { onAddressFilterChange(null) },
-                                            label = { Text("All Addresses") }
-                                        )
-                                        data.catalog.addresses.forEach { addr ->
-                                            FilterChip(
-                                                selected = selectedAddress == addr,
-                                                onClick = {
-                                                    onAddressFilterChange(if (selectedAddress == addr) null else addr)
-                                                },
-                                                label = { Text(addr) }
-                                            )
                                         }
                                     }
                                 }
@@ -2194,316 +2026,5 @@ private fun EmptyLedgerState(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun DateRangeFilterBar(
-    dateRangeFilter: DateRangeFilter,
-    periodActivities: List<ActivityRecord>,
-    onOpenPicker: () -> Unit,
-    onApplyPreset: (startMillis: Long?, endMillis: Long?, presetLabel: String?) -> Unit,
-    onClearDateRange: () -> Unit
-) {
-    val isDark = LocalAppDarkTheme.current
-    val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
-    val outColor = if (isDark) OutBadgeFgDark else OutBadgeFgLight
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            AssistChip(
-                onClick = onOpenPicker,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.DateRange,
-                        contentDescription = "Pick Dates",
-                        tint = if (dateRangeFilter.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
-                    )
-                },
-                label = {
-                    Text(
-                        text = if (dateRangeFilter.isActive && dateRangeFilter.presetLabel == null) {
-                            formatDateRangeLabel(dateRangeFilter)
-                        } else {
-                            "Pick Dates"
-                        },
-                        fontWeight = if (dateRangeFilter.isActive && dateRangeFilter.presetLabel == null) FontWeight.Bold else FontWeight.Medium
-                    )
-                },
-                modifier = Modifier.testTag("date_range_picker_button")
-            )
-
-            FilterChip(
-                selected = !dateRangeFilter.isActive,
-                onClick = onClearDateRange,
-                label = { Text("All Time") },
-                modifier = Modifier.testTag("date_range_all_time_chip")
-            )
-
-            FilterChip(
-                selected = dateRangeFilter.presetLabel == "Today",
-                onClick = {
-                    if (dateRangeFilter.presetLabel == "Today") {
-                        onClearDateRange()
-                    } else {
-                        val todayStart = localDayStartMillis(System.currentTimeMillis())
-                        onApplyPreset(todayStart, localDayEndMillis(todayStart), "Today")
-                    }
-                },
-                label = { Text("Today") },
-                modifier = Modifier.testTag("date_range_preset_today")
-            )
-
-            FilterChip(
-                selected = dateRangeFilter.presetLabel == "Last 7 Days",
-                onClick = {
-                    if (dateRangeFilter.presetLabel == "Last 7 Days") {
-                        onClearDateRange()
-                    } else {
-                        val todayEnd = localDayEndMillis(System.currentTimeMillis())
-                        val cal = Calendar.getInstance().apply {
-                            timeInMillis = localDayStartMillis(System.currentTimeMillis())
-                            add(Calendar.DAY_OF_YEAR, -6)
-                        }
-                        onApplyPreset(cal.timeInMillis, todayEnd, "Last 7 Days")
-                    }
-                },
-                label = { Text("Last 7 Days") },
-                modifier = Modifier.testTag("date_range_preset_7d")
-            )
-
-            FilterChip(
-                selected = dateRangeFilter.presetLabel == "This Month",
-                onClick = {
-                    if (dateRangeFilter.presetLabel == "This Month") {
-                        onClearDateRange()
-                    } else {
-                        val now = System.currentTimeMillis()
-                        val monthStart = Calendar.getInstance().apply {
-                            timeInMillis = localDayStartMillis(now)
-                            set(Calendar.DAY_OF_MONTH, 1)
-                        }.timeInMillis
-                        onApplyPreset(monthStart, localDayEndMillis(now), "This Month")
-                    }
-                },
-                label = { Text("This Month") },
-                modifier = Modifier.testTag("date_range_preset_month")
-            )
-
-            FilterChip(
-                selected = dateRangeFilter.presetLabel == "Last 30 Days",
-                onClick = {
-                    if (dateRangeFilter.presetLabel == "Last 30 Days") {
-                        onClearDateRange()
-                    } else {
-                        val todayEnd = localDayEndMillis(System.currentTimeMillis())
-                        val cal = Calendar.getInstance().apply {
-                            timeInMillis = localDayStartMillis(System.currentTimeMillis())
-                            add(Calendar.DAY_OF_YEAR, -29)
-                        }
-                        onApplyPreset(cal.timeInMillis, todayEnd, "Last 30 Days")
-                    }
-                },
-                label = { Text("Last 30 Days") },
-                modifier = Modifier.testTag("date_range_preset_30d")
-            )
-
-            FilterChip(
-                selected = dateRangeFilter.presetLabel == "This Year",
-                onClick = {
-                    if (dateRangeFilter.presetLabel == "This Year") {
-                        onClearDateRange()
-                    } else {
-                        val now = System.currentTimeMillis()
-                        val yearStart = Calendar.getInstance().apply {
-                            timeInMillis = localDayStartMillis(now)
-                            set(Calendar.MONTH, Calendar.JANUARY)
-                            set(Calendar.DAY_OF_MONTH, 1)
-                        }.timeInMillis
-                        onApplyPreset(yearStart, localDayEndMillis(now), "This Year")
-                    }
-                },
-                label = { Text("This Year") },
-                modifier = Modifier.testTag("date_range_preset_year")
-            )
-        }
-
-        if (dateRangeFilter.isActive) {
-            val periodIn = periodActivities
-                .filter { it.parsedDirection == ActivityDirection.IN }
-                .sumOf { it.totalAmount }
-            val periodOut = periodActivities
-                .filter { it.parsedDirection == ActivityDirection.OUT }
-                .sumOf { it.totalAmount }
-            val periodNet = periodIn - periodOut
-            val netPrefix = if (periodNet >= 0) "+" else ""
-
-            Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("active_date_range_summary")
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable(onClick = onOpenPicker)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DateRange,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = formatDateRangeLabel(dateRangeFilter),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        IconButton(
-                            onClick = onClearDateRange,
-                            modifier = Modifier
-                                .size(32.dp)
-                                .testTag("date_range_clear_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Clear,
-                                contentDescription = "Clear date filter",
-                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "In: ${formatNeondraAmount(periodIn)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = inColor
-                        )
-                        Text(
-                            text = "Out: ${formatNeondraAmount(periodOut)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = outColor
-                        )
-                        Text(
-                            text = "Net: $netPrefix${formatNeondraAmount(periodNet)}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun formatDateRangeLabel(filter: DateRangeFilter): String {
-    val start = filter.startDateMillis
-    val end = filter.endDateMillis
-    val rangeText = when {
-        start != null && end != null -> {
-            val s = formatDisplayDate(start)
-            val e = formatDisplayDate(end)
-            if (s == e) s else "$s – $e"
-        }
-        start != null -> "From ${formatDisplayDate(start)}"
-        end != null -> "Until ${formatDisplayDate(end)}"
-        else -> "All Time"
-    }
-    return if (!filter.presetLabel.isNullOrBlank()) {
-        "${filter.presetLabel} ($rangeText)"
-    } else {
-        rangeText
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun LedgerDateRangePickerDialog(
-    initialFilter: DateRangeFilter,
-    onDismiss: () -> Unit,
-    onClear: () -> Unit,
-    onApply: (startMillis: Long?, endMillis: Long?) -> Unit
-) {
-    val pickerState = rememberDateRangePickerState(
-        initialSelectedStartDateMillis = initialFilter.startDateMillis?.let(::localDayStartToUtcPickerMillis),
-        initialSelectedEndDateMillis = (initialFilter.endDateMillis ?: initialFilter.startDateMillis)
-            ?.let(::localDayStartToUtcPickerMillis)
-    )
-
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val startLocal = pickerState.selectedStartDateMillis?.let(::utcPickerMillisToLocalDayStart)
-                    val rawEndUtc = pickerState.selectedEndDateMillis ?: pickerState.selectedStartDateMillis
-                    val endLocal = rawEndUtc?.let { localDayEndMillis(utcPickerMillisToLocalDayStart(it)) }
-                    onApply(startLocal, endLocal)
-                },
-                enabled = pickerState.selectedStartDateMillis != null,
-                modifier = Modifier.testTag("date_range_apply_button")
-            ) {
-                Text("Apply", fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                if (initialFilter.isActive || pickerState.selectedStartDateMillis != null) {
-                    TextButton(onClick = onClear) {
-                        Text("Clear")
-                    }
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("Cancel")
-                }
-            }
-        }
-    ) {
-        DateRangePicker(
-            state = pickerState,
-            title = {
-                Text(
-                    text = "Filter In & Out Entries by Date Range",
-                    style = MaterialTheme.typography.labelLarge,
-                    modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp)
-                )
-            },
-            showModeToggle = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 500.dp)
-        )
     }
 }

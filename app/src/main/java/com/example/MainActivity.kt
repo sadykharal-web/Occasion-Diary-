@@ -566,7 +566,7 @@ fun OccasionDiaryAppShell(
                                     context = context,
                                     credentialManager = credentialManager,
                                     scope = authScope,
-                                    onAuthSuccess = { viewModel.onCloudSignInSuccess(context) },
+                                    onAuthSuccess = { user -> viewModel.onCloudSignInSuccess(context, user) },
                                     onAuthError = { msg -> viewModel.onCloudSignInError(msg) },
                                     onAuthCancelled = { reason -> viewModel.onCloudSignInCancelled(reason) }
                                 )
