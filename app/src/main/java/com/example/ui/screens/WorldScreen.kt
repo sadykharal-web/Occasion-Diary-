@@ -19,6 +19,7 @@ import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -171,6 +172,7 @@ internal interface WorldWebViewCallbacks {
     fun onPageStarted(url: String?, canBack: Boolean, canForward: Boolean)
     fun onPageFinished(url: String?, title: String?, canBack: Boolean, canForward: Boolean)
     fun onMainFrameError(description: String)
+    fun onMainFrameHttpError(statusCode: Int)
     fun onSslConnectionError()
     fun onRendererGone(didCrash: Boolean)
 }
@@ -316,9 +318,20 @@ class WorldWebViewHolder {
                         if (desc.contains("ERR_ABORTED", ignoreCase = true)) {
                             return
                         }
-                        activeCallbacks?.onMainFrameError(
-                            desc.takeIf { it.isNotBlank() } ?: "Unable to load raizan.gamer.free"
-                        )
+                        activeCallbacks?.onMainFrameError(desc)
+                    }
+                }
+
+                override fun onReceivedHttpError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    errorResponse: WebResourceResponse?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        val statusCode = errorResponse?.statusCode ?: 0
+                        if (statusCode >= 500) {
+                            activeCallbacks?.onMainFrameHttpError(statusCode)
+                        }
                     }
                 }
 
@@ -409,6 +422,9 @@ fun WorldScreen(
     var currentUrl by remember { mutableStateOf(webViewHolder.lastUrl.ifBlank { WORLD_WEBSITE_URL }) }
     var currentPageTitle by remember { mutableStateOf(webViewHolder.lastTitle.ifBlank { "Raizan World" }) }
     var hasError by remember { mutableStateOf(!isNetworkAvailable(context)) }
+    var serverErrorCode by remember { mutableStateOf<Int?>(null) }
+    var autoRetryAttempts by remember { mutableIntStateOf(0) }
+    var pendingAutoRetry by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     var showSavedLibrary by rememberSaveable { mutableStateOf(false) }
@@ -524,16 +540,11 @@ fun WorldScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.Rounded.Public,
-                                contentDescription = null,
+                                contentDescription = "World",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "World",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                modifier = Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .size(22.dp)
                             )
                         }
                     }
@@ -647,11 +658,14 @@ fun WorldScreen(
                             IconButton(
                                 onClick = {
                                     currentUrl = WORLD_WEBSITE_URL
+                                    autoRetryAttempts = 0
                                     if (!isNetworkAvailable(context)) {
+                                        serverErrorCode = null
                                         hasError = true
                                         errorMessage = null
                                         return@IconButton
                                     }
+                                    serverErrorCode = null
                                     hasError = false
                                     errorMessage = null
                                     val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
@@ -677,11 +691,14 @@ fun WorldScreen(
                             }
                             IconButton(
                                 onClick = {
+                                    autoRetryAttempts = 0
                                     if (!isNetworkAvailable(context)) {
+                                        serverErrorCode = null
                                         hasError = true
                                         errorMessage = null
                                         return@IconButton
                                     }
+                                    serverErrorCode = null
                                     hasError = false
                                     errorMessage = null
                                     val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
@@ -692,6 +709,7 @@ fun WorldScreen(
                                         webViewHolder.invalidateForRetry()
                                         webViewGeneration++
                                     } else {
+                                        active.clearCache(false)
                                         active.reload()
                                     }
                                 },
@@ -811,6 +829,8 @@ fun WorldScreen(
                                     canBack: Boolean,
                                     canForward: Boolean
                                 ) {
+                                    pendingAutoRetry = false
+                                    serverErrorCode = null
                                     hasError = false
                                     errorMessage = null
                                     if (!url.isNullOrBlank()) currentUrl = url
@@ -826,21 +846,66 @@ fun WorldScreen(
                                 ) {
                                     progress = 100
                                     if (!url.isNullOrBlank()) currentUrl = url
+                                    val isGatewayErrorTitle = title != null && (
+                                        title.contains("502 Bad Gateway", ignoreCase = true) ||
+                                            title.contains("503 Service", ignoreCase = true) ||
+                                            title.contains("504 Gateway", ignoreCase = true) ||
+                                            title.contains("Bad Gateway", ignoreCase = true)
+                                        )
+                                    if (isGatewayErrorTitle) {
+                                        onMainFrameHttpError(502)
+                                        return
+                                    }
                                     if (!hasError && !title.isNullOrBlank() &&
                                         !title.contains("Webpage not available", ignoreCase = true)
                                     ) {
                                         currentPageTitle = title
+                                        autoRetryAttempts = 0
                                     }
                                     canGoBack = canBack
                                     canGoForward = canForward
                                 }
 
                                 override fun onMainFrameError(description: String) {
+                                    pendingAutoRetry = false
+                                    serverErrorCode = null
                                     hasError = true
                                     errorMessage = null
                                 }
 
+                                override fun onMainFrameHttpError(statusCode: Int) {
+                                    if (pendingAutoRetry) return
+                                    if (!isNetworkAvailable(context)) {
+                                        pendingAutoRetry = false
+                                        serverErrorCode = null
+                                        hasError = true
+                                        return
+                                    }
+                                    if (autoRetryAttempts < 1) {
+                                        autoRetryAttempts++
+                                        pendingAutoRetry = true
+                                        mainHandler.postDelayed({
+                                            val active = webViewHolder.webView
+                                                ?.takeUnless { disposedWebViews.contains(it) }
+                                            if (active != null && isNetworkAvailable(context)) {
+                                                active.clearCache(false)
+                                                active.reload()
+                                            } else {
+                                                pendingAutoRetry = false
+                                                serverErrorCode = statusCode
+                                                hasError = true
+                                            }
+                                        }, 800L)
+                                    } else {
+                                        pendingAutoRetry = false
+                                        serverErrorCode = statusCode
+                                        hasError = true
+                                        errorMessage = null
+                                    }
+                                }
+
                                 override fun onSslConnectionError() {
+                                    serverErrorCode = null
                                     hasError = true
                                     errorMessage = null
                                 }
@@ -896,6 +961,17 @@ fun WorldScreen(
                 }
             }
 
+            if (pendingAutoRetry && !hasError) {
+                Surface(
+                    color = MaterialTheme.colorScheme.background,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+
             if (hasError) {
                 Surface(
                     color = MaterialTheme.colorScheme.background,
@@ -920,18 +996,25 @@ fun WorldScreen(
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = "you are currently offline",
+                                text = if (serverErrorCode != null) {
+                                    "Server is temporarily unavailable. Please tap Retry."
+                                } else {
+                                    "you are currently offline"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
                             Button(
                                 onClick = {
+                                    autoRetryAttempts = 0
                                     if (!isNetworkAvailable(context)) {
+                                        serverErrorCode = null
                                         hasError = true
                                         errorMessage = null
                                         return@Button
                                     }
+                                    serverErrorCode = null
                                     hasError = false
                                     errorMessage = null
                                     val active = webViewHolder.webView
@@ -943,6 +1026,7 @@ fun WorldScreen(
                                         webViewHolder.invalidateForRetry()
                                         webViewGeneration++
                                     } else {
+                                        active.clearCache(false)
                                         active.loadUrl(currentUrl.ifBlank { WORLD_WEBSITE_URL })
                                     }
                                 },
