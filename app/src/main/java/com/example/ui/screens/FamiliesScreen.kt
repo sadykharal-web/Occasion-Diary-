@@ -1418,7 +1418,7 @@ internal fun FamilyEntriesBottomSheet(
                                         )
                                         if (record.createdAtMillis > 0L) {
                                             Text(
-                                                text = "Saved: ${formatDisplayDateTime(record.createdAtMillis)}",
+                                                text = formatDisplayDateTime(record.createdAtMillis),
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
                                             )

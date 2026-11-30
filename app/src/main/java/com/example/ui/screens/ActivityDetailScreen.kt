@@ -224,7 +224,7 @@ fun ActivityDetailScreen(
                         )
                         if (record.createdAtMillis > 0L) {
                             DetailFieldRow(
-                                label = "Saved Date & Time",
+                                label = "Date & Time",
                                 value = formatDisplayDateTime(record.createdAtMillis)
                             )
                         }

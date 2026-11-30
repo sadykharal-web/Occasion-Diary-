@@ -1587,7 +1587,7 @@ private fun ActivitySummaryCard(
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
-                        text = "Saved: ${formatDisplayDateTime(record.createdAtMillis)}",
+                        text = formatDisplayDateTime(record.createdAtMillis),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontFamily = JakartaSansFamily
@@ -1920,7 +1920,7 @@ private fun SameDateEventGroupCard(
                                     )
                                     if (entry.createdAtMillis > 0L) {
                                         Text(
-                                            text = "Saved: ${formatDisplayDateTime(entry.createdAtMillis)}",
+                                            text = formatDisplayDateTime(entry.createdAtMillis),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                                             fontFamily = JakartaSansFamily

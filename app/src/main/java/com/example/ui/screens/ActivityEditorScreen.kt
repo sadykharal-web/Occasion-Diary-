@@ -711,9 +711,9 @@ fun ActivityEditorScreen(
                                 )
                                 Text(
                                     text = if (isEditing && initialRecord != null && initialRecord.createdAtMillis > 0L) {
-                                        "Saved Date & Time: ${formatDisplayDateTime(displaySavedMillis)}"
+                                        formatDisplayDateTime(displaySavedMillis)
                                     } else {
-                                        "Auto-Save Date & Time: ${formatDisplayDateTimeShort(displaySavedMillis)} (auto-saved)"
+                                        formatDisplayDateTimeShort(displaySavedMillis)
                                     },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
