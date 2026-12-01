@@ -25,14 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.CalendarToday
+import com.example.ui.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.EventAvailable
-import androidx.compose.material.icons.rounded.Groups
+import com.example.ui.icons.rounded.Event
+import com.example.ui.icons.rounded.EventAvailable
+import com.example.ui.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.NotificationsActive
+import com.example.ui.icons.rounded.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,6 +69,8 @@ import com.example.ui.components.formatDisplayTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.OutBadgeFgLight
 import com.example.ui.theme.ReminderAmberFgLight
 import com.example.ui.viewmodel.LedgerDashboardData
@@ -76,7 +78,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-private val DAY_LABELS = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+private val DAY_LABELS_EN = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+private val DAY_LABELS_UR = listOf("اتوار", "پیر", "منگل", "بدھ", "جمعرات", "جمعہ", "ہفتہ")
+private val DAY_LABELS_HI = listOf("रवि", "सोम", "मंगल", "बुध", "गुरु", "शुक्र", "शनि")
 
 @Composable
 fun CalendarScreen(
@@ -90,6 +94,13 @@ fun CalendarScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
+    val dayLabels = when (lang) {
+        com.example.ui.theme.AppLanguage.ENGLISH -> DAY_LABELS_EN
+        com.example.ui.theme.AppLanguage.URDU -> DAY_LABELS_UR
+        com.example.ui.theme.AppLanguage.HINDI -> DAY_LABELS_HI
+    }
     val todayCal = remember { Calendar.getInstance() }
     var visibleYear by remember { mutableIntStateOf(todayCal.get(Calendar.YEAR)) }
     var visibleMonth by remember { mutableIntStateOf(todayCal.get(Calendar.MONTH)) }
@@ -193,7 +204,7 @@ fun CalendarScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Jump to Today",
+                                    text = lang.pick("Jump to Today", "آج پر جائیں", "आज पर जाएँ"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.clickable {
@@ -215,12 +226,15 @@ fun CalendarScreen(
                                     }
                                 }
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = "Next month")
+                                Icon(
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = lang.pick("Next month", "اگلا مہینہ", "अगला महीना")
+                                )
                             }
                         }
 
                         Row(modifier = Modifier.fillMaxWidth()) {
-                            DAY_LABELS.forEach { dayName ->
+                            dayLabels.forEach { dayName ->
                                 Text(
                                     text = dayName,
                                     style = MaterialTheme.typography.labelSmall,
@@ -355,7 +369,11 @@ fun CalendarScreen(
                         )
                         val totalItems = selectedDayStandaloneEvents.size + selectedDayActivities.size
                         Text(
-                            text = "$totalItems scheduled items on this day",
+                            text = lang.pick(
+                                "$totalItems scheduled items on this day",
+                                "اس دن $totalItems طے شدہ چیزیں",
+                                "इस दिन $totalItems निर्धारित प्रविष्टियाँ"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -375,7 +393,7 @@ fun CalendarScreen(
                         ) {
                             Icon(Icons.Rounded.Event, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Event")
+                            Text(lang.pick("New Event", "نیا ایونٹ", "नया इवेंट"))
                         }
 
                         OutlinedButton(
@@ -388,7 +406,7 @@ fun CalendarScreen(
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("New Entry")
+                            Text(strings.newEntryLabel)
                         }
                     }
                 }
@@ -417,7 +435,11 @@ fun CalendarScreen(
                                 modifier = Modifier.size(36.dp)
                             )
                             Text(
-                                text = "No events or ledger entries scheduled on this date",
+                                text = lang.pick(
+                                    "No events or ledger entries scheduled on this date",
+                                    "اس تاریخ کو کوئی ایونٹ یا اینٹری موجود نہیں",
+                                    "इस तारीख को कोई इवेंट या एंट्री निर्धारित नहीं है"
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -429,7 +451,7 @@ fun CalendarScreen(
                 if (selectedDayStandaloneEvents.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Events (${selectedDayStandaloneEvents.size})",
+                            text = "${strings.navEvents} (${selectedDayStandaloneEvents.size})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -526,7 +548,7 @@ fun CalendarScreen(
                 if (selectedDayActivities.isNotEmpty()) {
                     item {
                         Text(
-                            text = "Ledger Entries (${selectedDayActivities.size})",
+                            text = "${lang.pick("Ledger Entries", "کھاتہ اینٹریاں", "खाता एंट्रियाँ")} (${selectedDayActivities.size})",
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -583,7 +605,7 @@ fun CalendarScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Amount: ${formatNeondraAmount(event.totalAmount)}",
+                                        text = "${strings.amountLabel}: ${formatNeondraAmount(event.totalAmount)}",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.primary
                                     )
@@ -595,7 +617,7 @@ fun CalendarScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.NotificationsActive,
-                                                    contentDescription = "Reminder Active",
+                                                    contentDescription = strings.remindersLabel,
                                                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                                                     modifier = Modifier.padding(6.dp).size(16.dp)
                                                 )
@@ -604,7 +626,7 @@ fun CalendarScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 runCatching {
-                                                    context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(event))
+                                                    context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(event, lang))
                                                 }
                                                 onCalendarSynced(event.id)
                                             },
@@ -613,7 +635,7 @@ fun CalendarScreen(
                                         ) {
                                             Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(14.dp))
                                             Spacer(modifier = Modifier.width(4.dp))
-                                            Text("Calendar", style = MaterialTheme.typography.labelMedium)
+                                            Text(lang.pick("Calendar", "کیلنڈر", "कैलेंडर"), style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
@@ -627,7 +649,7 @@ fun CalendarScreen(
                 item {
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "All Saved Events (${events.size})",
+                        text = "${lang.pick("All Saved Events", "تمام محفوظ ایونٹس", "सभी सेव इवेंट्स")} (${events.size})",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )

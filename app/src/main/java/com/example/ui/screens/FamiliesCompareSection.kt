@@ -17,12 +17,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
+import com.example.ui.icons.rounded.ArrowDownward
+import com.example.ui.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Groups
+import com.example.ui.icons.rounded.ErrorOutline
+import com.example.ui.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,10 +55,14 @@ import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatNeondraAmount
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.AppStrings
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
@@ -99,6 +103,8 @@ internal fun LazyListScope.familiesCompareContent(
     families: List<FamilyProfile>,
     catalog: DropdownCatalog,
     isDark: Boolean,
+    lang: AppLanguage,
+    strings: AppStrings,
     compareFamilyQuery: String,
     onCompareFamilyQueryChange: (String) -> Unit,
     selectedSingleFamilyId: String?,
@@ -119,7 +125,7 @@ internal fun LazyListScope.familiesCompareContent(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "Compare Family",
+                    text = lang.pick("Compare Family", "فیملی موازنہ", "परिवार तुलना"),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -127,7 +133,9 @@ internal fun LazyListScope.familiesCompareContent(
                 OutlinedTextField(
                     value = compareFamilyQuery,
                     onValueChange = onCompareFamilyQueryChange,
-                    placeholder = { Text("Search name or FN...") },
+                    placeholder = {
+                        Text(lang.pick("Search name or FN...", "نام یا FN تلاش کریں...", "नाम या FN खोजें..."))
+                    },
                     leadingIcon = {
                         Icon(Icons.Rounded.Search, contentDescription = null)
                     },
@@ -136,7 +144,7 @@ internal fun LazyListScope.familiesCompareContent(
                             IconButton(
                                 onClick = { onCompareFamilyQueryChange("") }
                             ) {
-                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                                Icon(Icons.Rounded.Clear, contentDescription = strings.clearFilter)
                             }
                         }
                     },
@@ -159,7 +167,11 @@ internal fun LazyListScope.familiesCompareContent(
                 when {
                     families.isEmpty() -> {
                         Text(
-                            text = "No families available yet.",
+                            text = lang.pick(
+                                "No families available yet.",
+                                "ابھی کوئی فیملی موجود نہیں ہے۔",
+                                "अभी कोई परिवार उपलब्ध नहीं है।"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -167,7 +179,11 @@ internal fun LazyListScope.familiesCompareContent(
 
                     compareFamilyQuery.isBlank() && selectedSingleFamilyId == null -> {
                         Text(
-                            text = "Search by name to select and compare FN In / Out entries.",
+                            text = lang.pick(
+                                "Search by name to select and compare FN In / Out entries.",
+                                "آمدن اور خرچ کا موازنہ کرنے کے لیے فیملی تلاش کریں۔",
+                                "आवक और जावक की तुलना के लिए नाम या FN से खोजें।"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -175,7 +191,11 @@ internal fun LazyListScope.familiesCompareContent(
 
                     compareFamilyQuery.isNotBlank() && compareMatches.isEmpty() -> {
                         Text(
-                            text = "No family found matching \"$compareFamilyQuery\".",
+                            text = lang.pick(
+                                "No family found matching \"$compareFamilyQuery\".",
+                                "\"$compareFamilyQuery\" کے مطابق کوئی فیملی نہیں ملی۔",
+                                "\"$compareFamilyQuery\" से मेल खाने वाला कोई परिवार नहीं मिला।"
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -239,7 +259,7 @@ internal fun LazyListScope.familiesCompareContent(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 val meta = buildList {
-                                                    if (fam.fatherName.isNotBlank()) add("ولد: ${fam.fatherName}")
+                                                    if (fam.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${fam.fatherName}")
                                                     if (fam.address.isNotBlank()) add(fam.address)
                                                 }.joinToString(" • ")
                                                 if (meta.isNotEmpty()) {
@@ -256,7 +276,7 @@ internal fun LazyListScope.familiesCompareContent(
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected",
+                                                contentDescription = lang.pick("Selected", "منتخب شدہ", "चयनित"),
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(18.dp)
                                             )
@@ -276,7 +296,9 @@ internal fun LazyListScope.familiesCompareContent(
 
         is UiState.Loading -> {
             item(key = "compare_loading") {
-                CompareLoadingCard("Loading comparison...")
+                CompareLoadingCard(
+                    lang.pick("Loading comparison...", "موازنہ لوڈ ہو رہا ہے...", "तुलना लोड हो रही है...")
+                )
             }
         }
 
@@ -300,7 +322,11 @@ internal fun LazyListScope.familiesCompareContent(
             if (comp.categoryBreakdowns.isNotEmpty()) {
                 item(key = "compare_breakdown_header") {
                     Text(
-                        text = "Event Type Breakdown (${comp.categoryBreakdowns.size})",
+                        text = lang.pick(
+                            "Event Type Breakdown (${comp.categoryBreakdowns.size})",
+                            "تقریب کے مطابق خلاصہ (${comp.categoryBreakdowns.size})",
+                            "इवेंट प्रकार विवरण (${comp.categoryBreakdowns.size})"
+                        ),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -312,7 +338,7 @@ internal fun LazyListScope.familiesCompareContent(
 
             item(key = "compare_in_header") {
                 SectionDirectionHeader(
-                    title = "In Entries (Received)",
+                    title = lang.pick("In Entries (Received)", "آمدن کی اینٹریاں (وصول)", "आवक एंट्रियाँ (प्राप्त)"),
                     count = comp.inEntries.size,
                     totalAmount = comp.totalIn,
                     isIn = true
@@ -320,7 +346,13 @@ internal fun LazyListScope.familiesCompareContent(
             }
             if (comp.inEntries.isEmpty()) {
                 item(key = "compare_in_empty") {
-                    EmptyDirectionEntryCard("No In entries for ${comp.family.name}.")
+                    EmptyDirectionEntryCard(
+                        lang.pick(
+                            "No In entries for ${comp.family.name}.",
+                            "${comp.family.name} کے لیے کوئی آمدن اینٹری نہیں ہے۔",
+                            "${comp.family.name} के लिए कोई आवक एंट्री नहीं है।"
+                        )
+                    )
                 }
             } else {
                 items(comp.inEntries, key = { "sf_in_${it.id}" }) { act ->
@@ -334,7 +366,7 @@ internal fun LazyListScope.familiesCompareContent(
 
             item(key = "compare_out_header") {
                 SectionDirectionHeader(
-                    title = "Out Entries (Given)",
+                    title = lang.pick("Out Entries (Given)", "خرچ کی اینٹریاں (دیا)", "जावक एंट्रियाँ (दिया)"),
                     count = comp.outEntries.size,
                     totalAmount = comp.totalOut,
                     isIn = false
@@ -342,7 +374,13 @@ internal fun LazyListScope.familiesCompareContent(
             }
             if (comp.outEntries.isEmpty()) {
                 item(key = "compare_out_empty") {
-                    EmptyDirectionEntryCard("No Out entries for ${comp.family.name}.")
+                    EmptyDirectionEntryCard(
+                        lang.pick(
+                            "No Out entries for ${comp.family.name}.",
+                            "${comp.family.name} کے لیے کوئی خرچ اینٹری نہیں ہے۔",
+                            "${comp.family.name} के लिए कोई जावक एंट्री नहीं है।"
+                        )
+                    )
                 }
             } else {
                 items(comp.outEntries, key = { "sf_out_${it.id}" }) { act ->
@@ -360,6 +398,8 @@ internal fun LazyListScope.familiesCompareContent(
 @Composable
 private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
     val outColor = if (isDark) OutBadgeFgDark else OutBadgeFgLight
     val maxVal = max(comp.totalIn, comp.totalOut).coerceAtLeast(1L)
@@ -389,7 +429,7 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
                     fontWeight = FontWeight.Bold
                 )
                 val famMeta = buildList {
-                    if (comp.family.fatherName.isNotBlank()) add("ولد: ${comp.family.fatherName}")
+                    if (comp.family.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${comp.family.fatherName}")
                     if (comp.family.address.isNotBlank()) add(comp.family.address)
                 }.joinToString(" • ")
                 if (famMeta.isNotEmpty()) {
@@ -411,7 +451,7 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("In (${comp.inEntries.size})", style = MaterialTheme.typography.labelSmall, color = inColor)
+                        Text("${strings.inShortLabel} (${comp.inEntries.size})", style = MaterialTheme.typography.labelSmall, color = inColor)
                         Text(
                             text = formatNeondraAmount(comp.totalIn),
                             style = MaterialTheme.typography.titleSmall,
@@ -427,7 +467,7 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
                     modifier = Modifier.weight(1f)
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
-                        Text("Out (${comp.outEntries.size})", style = MaterialTheme.typography.labelSmall, color = outColor)
+                        Text("${strings.outShortLabel} (${comp.outEntries.size})", style = MaterialTheme.typography.labelSmall, color = outColor)
                         Text(
                             text = formatNeondraAmount(comp.totalOut),
                             style = MaterialTheme.typography.titleSmall,
@@ -444,7 +484,7 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
                 ) {
                     Column(modifier = Modifier.padding(10.dp)) {
                         Text(
-                            text = "Net Balance",
+                            text = strings.netLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer
                         )
@@ -497,13 +537,13 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
             Text(
                 text = comp.headline,
                 style = MaterialTheme.typography.titleSmall,
-                fontFamily = NotoArabicFamily,
+                fontFamily = if (lang == AppLanguage.URDU || comp.headline.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null,
                 fontWeight = FontWeight.Bold
             )
             Text(
                 text = comp.summary,
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = NotoArabicFamily
+                fontFamily = if (lang == AppLanguage.URDU || comp.summary.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null
             )
         }
     }
@@ -515,6 +555,7 @@ private fun CategoryInOutCard(
     catalog: DropdownCatalog
 ) {
     val isDark = LocalAppDarkTheme.current
+    val strings = LocalAppStrings.current
     val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
     val outColor = if (isDark) OutBadgeFgDark else OutBadgeFgLight
     val (catColor, catIcon) = catalog.resolveCategoryVisual(breakdown.categoryName)
@@ -537,7 +578,7 @@ private fun CategoryInOutCard(
             ) {
                 CategoryBadge(label = breakdown.categoryName, color = catColor, icon = catIcon)
                 Text(
-                    text = "Net: $netPrefix${formatNeondraAmount(breakdown.netBalance)}",
+                    text = "${strings.netLabel}: $netPrefix${formatNeondraAmount(breakdown.netBalance)}",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
                     color = if (breakdown.netBalance >= 0) inColor else outColor
@@ -548,13 +589,13 @@ private fun CategoryInOutCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = "In (${breakdown.inCount}): ${formatNeondraAmount(breakdown.totalIn)}",
+                    text = "${strings.inShortLabel} (${breakdown.inCount}): ${formatNeondraAmount(breakdown.totalIn)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = inColor,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Out (${breakdown.outCount}): ${formatNeondraAmount(breakdown.totalOut)}",
+                    text = "${strings.outShortLabel} (${breakdown.outCount}): ${formatNeondraAmount(breakdown.totalOut)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = outColor,
                     fontWeight = FontWeight.SemiBold
@@ -633,6 +674,8 @@ private fun SingleFamilyEntryCard(
     onClick: () -> Unit
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     val (catColor, catIcon) = catalog.resolveCategoryVisual(record.eventType)
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -679,9 +722,9 @@ private fun SingleFamilyEntryCard(
 
             if (record.homeItems.isNotBlank()) {
                 Text(
-                    text = "تحائف: ${record.homeItems}",
+                    text = "${strings.giftsLabel}: ${record.homeItems}",
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = NotoArabicFamily,
+                    fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -689,16 +732,16 @@ private fun SingleFamilyEntryCard(
             val hasExtraMoney = record.cashAmount > 0L || record.haarAmount > 0L || record.salamiAmount > 0L
             if (hasExtraMoney) {
                 val breakdownText = buildList {
-                    if (record.cashAmount > 0L) add("نقد ${formatNeondraAmount(record.cashAmount)}")
-                    if (record.haarAmount > 0L) add("ہار ${formatNeondraAmount(record.haarAmount)}")
-                    if (record.salamiAmount > 0L) add("سلامی ${formatNeondraAmount(record.salamiAmount)}")
-                    if (record.neondraAmount > 0L) add("نیوندرا ${formatNeondraAmount(record.neondraAmount)}")
+                    if (record.cashAmount > 0L) add("${strings.cashLabel} ${formatNeondraAmount(record.cashAmount)}")
+                    if (record.haarAmount > 0L) add("${strings.haarLabel} ${formatNeondraAmount(record.haarAmount)}")
+                    if (record.salamiAmount > 0L) add("${strings.salamiLabel} ${formatNeondraAmount(record.salamiAmount)}")
+                    if (record.neondraAmount > 0L) add("${strings.neondraLabel} ${formatNeondraAmount(record.neondraAmount)}")
                 }.joinToString(" • ")
                 if (breakdownText.isNotEmpty()) {
                     Text(
                         text = breakdownText,
                         style = MaterialTheme.typography.labelMedium,
-                        fontFamily = NotoArabicFamily,
+                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -710,7 +753,7 @@ private fun SingleFamilyEntryCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Amount: ${formatNeondraAmount(record.totalAmount)}",
+                    text = "${strings.amountLabel}: ${formatNeondraAmount(record.totalAmount)}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -747,6 +790,7 @@ private fun CompareErrorCard(
     message: String,
     onRetry: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
@@ -766,7 +810,7 @@ private fun CompareErrorCard(
                     tint = MaterialTheme.colorScheme.onErrorContainer
                 )
                 Text(
-                    text = "Compare Error",
+                    text = lang.pick("Compare Error", "موازنہ میں خرابی", "तुलना त्रुटि"),
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     fontWeight = FontWeight.Bold
@@ -782,7 +826,10 @@ private fun CompareErrorCard(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.55f)),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Text("Retry", color = MaterialTheme.colorScheme.onErrorContainer)
+                Text(
+                    lang.pick("Retry", "دوبارہ کوشش کریں", "पुनः प्रयास करें"),
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
             }
         }
     }

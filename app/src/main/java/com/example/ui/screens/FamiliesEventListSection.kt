@@ -20,14 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.material.icons.rounded.CardGiftcard
+import com.example.ui.icons.rounded.AccountBalanceWallet
+import com.example.ui.icons.rounded.CalendarMonth
+import com.example.ui.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.EventNote
-import androidx.compose.material.icons.rounded.PostAdd
+import com.example.ui.icons.rounded.EventNote
+import com.example.ui.icons.rounded.PostAdd
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -66,10 +66,13 @@ import com.example.ui.components.DirectionPill
 import com.example.ui.components.ReminderStatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatNeondraAmount
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
@@ -186,6 +189,8 @@ internal fun EventDirectoryCard(
     onQuickNeondraClick: () -> Unit,
     onNewEntryClick: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
 
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -228,7 +233,7 @@ internal fun EventDirectoryCard(
                         Text(
                             text = group.title,
                             style = MaterialTheme.typography.titleMedium,
-                            fontFamily = NotoArabicFamily,
+                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -257,7 +262,10 @@ internal fun EventDirectoryCard(
                         onClick = onEditClick,
                         modifier = Modifier.testTag("edit_event_${group.key}")
                     ) {
-                        Icon(Icons.Rounded.Edit, contentDescription = "Edit Event")
+                        Icon(
+                            Icons.Rounded.Edit,
+                            contentDescription = lang.pick("Edit Event", "ایونٹ ترمیم کریں", "इवेंट संपादित करें")
+                        )
                     }
                     IconButton(
                         onClick = onDeleteClick,
@@ -265,7 +273,7 @@ internal fun EventDirectoryCard(
                     ) {
                         Icon(
                             Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete Event",
+                            contentDescription = lang.pick("Delete Event", "ایونٹ حذف کریں", "इवेंट हटाएँ"),
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -309,7 +317,7 @@ internal fun EventDirectoryCard(
                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
                         Text(
-                            text = "${group.entries.size} ${if (group.entries.size == 1) "entry" else "entries"}",
+                            text = "${group.entries.size} ${if (group.entries.size == 1) lang.pick("entry", "اینٹری", "एंट्री") else lang.pick("entries", "اینٹریاں", "एंट्रियाँ")}",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -318,7 +326,7 @@ internal fun EventDirectoryCard(
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = "View Event Entries",
+                            contentDescription = lang.pick("View Event Entries", "ایونٹ کی اینٹریاں دیکھیں", "इवेंट की एंट्रियाँ देखें"),
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(15.dp)
                         )
@@ -344,8 +352,8 @@ internal fun EventDirectoryCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "نیوندرا",
-                            fontFamily = NotoArabicFamily,
+                            text = strings.neondraLabel,
+                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             maxLines = 1,
@@ -364,7 +372,7 @@ internal fun EventDirectoryCard(
                         Icon(Icons.Rounded.PostAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "New Entry",
+                            text = strings.newEntryLabel,
                             fontSize = 12.sp,
                             maxLines = 1,
                             softWrap = false
@@ -387,6 +395,8 @@ internal fun EventEntriesBottomSheet(
     onEntryClick: (ActivityRecord) -> Unit
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
     val outColor = if (isDark) OutBadgeFgDark else OutBadgeFgLight
@@ -432,7 +442,7 @@ internal fun EventEntriesBottomSheet(
                         Text(
                             text = group.title,
                             style = MaterialTheme.typography.titleMedium,
-                            fontFamily = NotoArabicFamily,
+                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                             fontWeight = FontWeight.Bold,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -446,7 +456,7 @@ internal fun EventEntriesBottomSheet(
                     }
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    Icon(Icons.Rounded.Close, contentDescription = strings.closeLabel)
                 }
             }
 
@@ -458,7 +468,7 @@ internal fun EventEntriesBottomSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Entries (${group.entries.size})",
+                    text = "${strings.entriesLabel} (${group.entries.size})",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold
                 )
@@ -474,8 +484,8 @@ internal fun EventEntriesBottomSheet(
                         Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "نیوندرا",
-                            fontFamily = NotoArabicFamily,
+                            text = strings.neondraLabel,
+                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp
                         )
@@ -487,7 +497,7 @@ internal fun EventEntriesBottomSheet(
                     ) {
                         Icon(Icons.Rounded.PostAdd, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(3.dp))
-                        Text("New Entry", fontSize = 12.sp)
+                        Text(strings.newEntryLabel, fontSize = 12.sp)
                     }
                 }
             }
@@ -499,7 +509,11 @@ internal fun EventEntriesBottomSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "No entries recorded for this event yet.",
+                        text = lang.pick(
+                            "No entries recorded for this event yet.",
+                            "اس ایونٹ کے لیے ابھی کوئی اینٹری درج نہیں ہے۔",
+                            "इस इवेंट के लिए अभी कोई एंट्री दर्ज नहीं है।"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(18.dp)
@@ -561,7 +575,7 @@ internal fun EventEntriesBottomSheet(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             val meta = buildList {
-                                                if (record.fatherName.isNotBlank()) add("ولد: ${record.fatherName}")
+                                                if (record.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${record.fatherName}")
                                                 if (record.address.isNotBlank()) add(record.address)
                                             }.joinToString(" • ")
                                             if (meta.isNotEmpty()) {
@@ -592,19 +606,19 @@ internal fun EventEntriesBottomSheet(
                                             modifier = Modifier.size(16.dp)
                                         )
                                         Text(
-                                            text = "تحائف: ${record.homeItems}",
+                                            text = "${strings.giftsLabel}: ${record.homeItems}",
                                             style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = NotoArabicFamily,
+                                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                 }
 
                                 val moneyParts = buildList {
-                                    if (record.cashAmount > 0L) add("نقد: ${formatNeondraAmount(record.cashAmount)}")
-                                    if (record.haarAmount > 0L) add("ہار: ${formatNeondraAmount(record.haarAmount)}")
-                                    if (record.salamiAmount > 0L) add("سلامی: ${formatNeondraAmount(record.salamiAmount)}")
-                                    if (record.neondraAmount > 0L) add("نیوندرا: ${formatNeondraAmount(record.neondraAmount)}")
+                                    if (record.cashAmount > 0L) add("${strings.cashLabel}: ${formatNeondraAmount(record.cashAmount)}")
+                                    if (record.haarAmount > 0L) add("${strings.haarLabel}: ${formatNeondraAmount(record.haarAmount)}")
+                                    if (record.salamiAmount > 0L) add("${strings.salamiLabel}: ${formatNeondraAmount(record.salamiAmount)}")
+                                    if (record.neondraAmount > 0L) add("${strings.neondraLabel}: ${formatNeondraAmount(record.neondraAmount)}")
                                 }
                                 if (moneyParts.isNotEmpty()) {
                                     FlowRow(
@@ -619,7 +633,7 @@ internal fun EventEntriesBottomSheet(
                                                 Text(
                                                     text = part,
                                                     style = MaterialTheme.typography.labelSmall,
-                                                    fontFamily = NotoArabicFamily,
+                                                    fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -640,7 +654,7 @@ internal fun EventEntriesBottomSheet(
                                         Spacer(modifier = Modifier.width(1.dp))
                                     }
                                     Text(
-                                        text = "Total: ${formatNeondraAmount(record.totalAmount)}",
+                                        text = "${lang.pick("Total", "کل", "कुल")}: ${formatNeondraAmount(record.totalAmount)}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         fontFamily = JakartaSansFamily,
@@ -663,12 +677,14 @@ internal fun EventGroupEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     var title by remember(initialTitle) { mutableStateOf(initialTitle) }
     var error by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Edit Event Name") },
+        title = { Text(lang.pick("Edit Event Name", "ایونٹ کا نام تبدیل کریں", "इवेंट का नाम बदलें")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -677,7 +693,7 @@ internal fun EventGroupEditorDialog(
                         title = it
                         error = null
                     },
-                    label = { Text("Event Name *") },
+                    label = { Text(lang.pick("Event Name *", "ایونٹ کا نام *", "इवेंट का नाम *")) },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -697,18 +713,22 @@ internal fun EventGroupEditorDialog(
                 onClick = {
                     val trimmed = title.trim().replace(Regex("\\s+"), " ")
                     if (trimmed.isEmpty()) {
-                        error = "Event name is required."
+                        error = lang.pick(
+                            "Event name is required.",
+                            "ایونٹ کا نام درج کرنا ضروری ہے۔",
+                            "इवेंट का नाम आवश्यक है।"
+                        )
                         return@TextButton
                     }
                     onConfirm(trimmed)
                 },
                 modifier = Modifier.testTag("confirm_edit_event_button")
             ) {
-                Text("Save")
+                Text(strings.saveLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
         }
     )
 }

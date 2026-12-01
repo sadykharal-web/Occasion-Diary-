@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material.icons.rounded.CloudDownload
-import androidx.compose.material.icons.rounded.CloudOff
-import androidx.compose.material.icons.rounded.CloudUpload
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Sync
+import com.example.ui.icons.automirrored.rounded.Logout
+import com.example.ui.icons.rounded.CloudDone
+import com.example.ui.icons.rounded.CloudDownload
+import com.example.ui.icons.rounded.CloudOff
+import com.example.ui.icons.rounded.CloudUpload
+import com.example.ui.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,21 +71,23 @@ fun CloudSyncBackupCard(
             onDismissRequest = { showRestoreDialog = false },
             title = {
                 Text(
-                    text = if (lang == AppLanguage.URDU) "کلاؤڈ سے بحال کریں" else "Restore from Cloud",
+                    text = lang.pick("Restore from Cloud", "کلاؤڈ سے بحال کریں", "क्लाउड से रीस्टोर करें"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = if (lang == AppLanguage.URDU) {
-                        "کلاؤڈ بیک اپ بحال کرنے کا طریقہ منتخب کریں:\n\n" +
-                            "• ضم کریں (محفوظ): موبائل میں موجود ریکارڈز برقرار رکھے گا اور کلاؤڈ سے نئی اینٹریاں شامل کرے گا۔\n" +
-                            "• تبدیل کریں: اس موبائل کے تمام ریکارڈز کو کلاؤڈ بیک اپ سے بدل دے گا۔"
-                    } else {
+                    text = lang.pick(
                         "Choose how to restore your cloud backup:\n\n" +
                             "• Merge: Keeps your current device records and imports missing or newer entries from Cloud.\n" +
-                            "• Replace: Replaces all data on this device with your Cloud backup."
-                    }
+                            "• Replace: Replaces all data on this device with your Cloud backup.",
+                        "کلاؤڈ بیک اپ بحال کرنے کا طریقہ منتخب کریں:\n\n" +
+                            "• ضم کریں (محفوظ): موبائل میں موجود ریکارڈز برقرار رکھے گا اور کلاؤڈ سے نئی اینٹریاں شامل کرے گا۔\n" +
+                            "• تبدیل کریں: اس موبائل کے تمام ریکارڈز کو کلاؤڈ بیک اپ سے بدل دے گا۔",
+                        "क्लाउड बैकअप रीस्टोर करने का तरीका चुनें:\n\n" +
+                            "• मर्ज करें (सुरक्षित): इस डिवाइस के मौजूदा रिकॉर्ड सुरक्षित रहेंगे और क्लाउड से नई एंट्रियाँ जुड़ जाएँगी।\n" +
+                            "• बदलें: इस डिवाइस का सारा डेटा क्लाउड बैकअप से बदल दिया जाएगा।"
+                    )
                 )
             },
             confirmButton = {
@@ -96,7 +98,7 @@ fun CloudSyncBackupCard(
                     },
                     modifier = Modifier.testTag("cloud_restore_merge_confirm")
                 ) {
-                    Text(if (lang == AppLanguage.URDU) "ضم کریں (محفوظ)" else "Merge (Safe)")
+                    Text(lang.pick("Merge (Safe)", "ضم کریں (محفوظ)", "मर्ज करें (सुरक्षित)"))
                 }
             },
             dismissButton = {
@@ -104,7 +106,7 @@ fun CloudSyncBackupCard(
                     TextButton(
                         onClick = { showRestoreDialog = false }
                     ) {
-                        Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                        Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
                     }
                     OutlinedButton(
                         onClick = {
@@ -113,7 +115,7 @@ fun CloudSyncBackupCard(
                         },
                         modifier = Modifier.testTag("cloud_restore_replace_confirm")
                     ) {
-                        Text(if (lang == AppLanguage.URDU) "تبدیل کریں" else "Replace")
+                        Text(lang.pick("Replace", "تبدیل کریں", "बदलें"))
                     }
                 }
             }
@@ -132,19 +134,20 @@ fun CloudSyncBackupCard(
             },
             title = {
                 Text(
-                    text = if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف کریں؟" else "Delete Cloud Storage Data?",
+                    text = lang.pick("Delete Cloud Storage Data?", "کلاؤڈ ڈیٹا حذف کریں؟", "क्लाउड स्टोरेज डेटा हटाएँ?"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = if (lang == AppLanguage.URDU) {
-                        "اس سے آپ کے گوگل کلاؤڈ میں محفوظ تمام فیملیز، اینٹریاں، ایونٹس، اقسام اور ڈیوز کھاتہ ریکارڈز ہمیشہ کے لیے حذف ہو جائیں گے۔\n\n" +
-                            "آپ کے موبائل میں محفوظ آف لائن ڈیٹا بالکل محفوظ رہے گا اور آٹو سنک بند ہو جائے گا۔"
-                    } else {
+                    text = lang.pick(
                         "This will permanently delete all families, entries, events, event types, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
-                            "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off."
-                    }
+                            "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off.",
+                        "اس سے آپ کے گوگل کلاؤڈ میں محفوظ تمام فیملیز، اینٹریاں، ایونٹس، اقسام اور ڈیوز کھاتہ ریکارڈز ہمیشہ کے لیے حذف ہو جائیں گے۔\n\n" +
+                            "آپ کے موبائل میں محفوظ آف لائن ڈیٹا بالکل محفوظ رہے گا اور آٹو سنک بند ہو جائے گا۔",
+                        "इससे आपके Google क्लाउड में सहेजे गए सभी परिवार, एंट्रियाँ, इवेंट्स, श्रेणियाँ और बकाया खाता रिकॉर्ड हमेशा के लिए हट जाएँगे।\n\n" +
+                            "आपके मोबाइल पर सेव ऑफ़लाइन डेटा पूरी तरह सुरक्षित रहेगा और ऑटो-सिंक बंद हो जाएगा।"
+                    )
                 )
             },
             confirmButton = {
@@ -159,7 +162,7 @@ fun CloudSyncBackupCard(
                     ),
                     modifier = Modifier.testTag("cloud_clear_confirm_button")
                 ) {
-                    Text(if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف کریں" else "Delete Cloud Data")
+                    Text(lang.pick("Delete Cloud Data", "کلاؤڈ ڈیٹا حذف کریں", "क्लाउड डेटा हटाएँ"))
                 }
             },
             dismissButton = {
@@ -167,7 +170,7 @@ fun CloudSyncBackupCard(
                     onClick = { showClearCloudDialog = false },
                     modifier = Modifier.testTag("cloud_clear_cancel_button")
                 ) {
-                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                    Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
                 }
             }
         )
@@ -220,7 +223,7 @@ fun CloudSyncBackupCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "کلاؤڈ بیک اپ اور سنک" else "Cloud Backup & Sync",
+                            text = lang.pick("Cloud Backup & Sync", "کلاؤڈ بیک اپ اور سنک", "क्लाउड बैकअप और सिंक"),
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -229,7 +232,7 @@ fun CloudSyncBackupCard(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                         ) {
                             Text(
-                                text = if (lang == AppLanguage.URDU) "آپشنل" else "Optional",
+                                text = lang.pick("Optional", "آپشنل", "वैकल्पिक"),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.tertiary,
@@ -241,23 +244,21 @@ fun CloudSyncBackupCard(
                     val subtitle = if (status.isSignedIn) {
                         val accountLabel = status.userEmail?.takeIf { it.isNotBlank() }
                             ?: status.userDisplayName?.takeIf { it.isNotBlank() }
-                            ?: if (lang == AppLanguage.URDU) "گوگل اکاؤنٹ" else "Google Account"
+                            ?: lang.pick("Google Account", "گوگل اکاؤنٹ", "Google खाता")
                         val syncInfo = if (status.lastSyncMillis > 0L) {
-                            if (lang == AppLanguage.URDU) {
-                                " • سنک شدہ ${formatDisplayDate(status.lastSyncMillis)} ${formatDisplayTime(status.lastSyncMillis)}"
-                            } else {
-                                " • Synced ${formatDisplayDate(status.lastSyncMillis)} ${formatDisplayTime(status.lastSyncMillis)}"
-                            }
+                            val d = formatDisplayDate(status.lastSyncMillis)
+                            val t = formatDisplayTime(status.lastSyncMillis)
+                            lang.pick(" • Synced $d $t", " • سنک شدہ $d $t", " • सिंक किया गया $d $t")
                         } else {
-                            if (lang == AppLanguage.URDU) " • منسلک" else " • Connected"
+                            lang.pick(" • Connected", " • منسلک", " • जुड़ा हुआ है")
                         }
                         "$accountLabel$syncInfo"
                     } else {
-                        if (lang == AppLanguage.URDU) {
-                            "ایونٹس، فیملیز اور ڈیوز کھاتہ بیک اپ اور آٹو سنک کرنے کے لیے گوگل سے سائن ان کریں"
-                        } else {
-                            "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together."
-                        }
+                        lang.pick(
+                            "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together.",
+                            "ایونٹس، فیملیز اور ڈیوز کھاتہ بیک اپ اور آٹو سنک کرنے کے لیے گوگل سے سائن ان کریں",
+                            "इवेंट्स, परिवार और बकाया खाता का बैकअप व ऑटो-सिंक करने के लिए Google से साइन इन करें।"
+                        )
                     }
                     Text(
                         text = subtitle,
@@ -309,7 +310,7 @@ fun CloudSyncBackupCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(if (lang == AppLanguage.URDU) "گوگل سے سائن ان کریں" else "Sign in with Google")
+                    Text(lang.pick("Sign in with Google", "گوگل سے سائن ان کریں", "Google से साइन इन करें"))
                 }
             } else {
                 Row(
@@ -325,23 +326,23 @@ fun CloudSyncBackupCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "آٹو سنک (Auto-Sync)" else "Auto-Sync",
+                            text = lang.pick("Auto-Sync", "آٹو سنک (Auto-Sync)", "ऑटो-सिंक (Auto-Sync)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = if (status.autoSyncEnabled) {
-                                if (lang == AppLanguage.URDU) {
-                                    "ایونٹس، فیملیز اور ڈیوز کھاتہ خود بخود کلاؤڈ سے سنک رہتے ہیں"
-                                } else {
-                                    "Automatically keeps Events, Families & Dues Khata synced"
-                                }
+                                lang.pick(
+                                    "Automatically keeps Events, Families & Dues Khata synced",
+                                    "ایونٹس، فیملیز اور ڈیوز کھاتہ خود بخود کلاؤڈ سے سنک رہتے ہیں",
+                                    "इवेंट्स, परिवार और बकाया खाता स्वतः क्लाउड से सिंक रहते हैं"
+                                )
                             } else {
-                                if (lang == AppLanguage.URDU) {
-                                    "صرف دستی بیک اپ اور سنک"
-                                } else {
-                                    "Manual backup & sync only"
-                                }
+                                lang.pick(
+                                    "Manual backup & sync only",
+                                    "صرف دستی بیک اپ اور سنک",
+                                    "केवल मैनुअल बैकअप और सिंक"
+                                )
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -384,7 +385,7 @@ fun CloudSyncBackupCard(
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (lang == AppLanguage.URDU) "سنک" else "Sync",
+                            text = lang.pick("Sync", "سنک", "सिंक"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -407,7 +408,7 @@ fun CloudSyncBackupCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (lang == AppLanguage.URDU) "بیک اپ" else "Backup",
+                            text = lang.pick("Backup", "بیک اپ", "बैकअप"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -430,7 +431,7 @@ fun CloudSyncBackupCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (lang == AppLanguage.URDU) "بحال" else "Restore",
+                            text = lang.pick("Restore", "بحال", "रीस्टोर"),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -458,7 +459,7 @@ fun CloudSyncBackupCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف" else "Clear Cloud Data")
+                        Text(lang.pick("Clear Cloud Data", "کلاؤڈ ڈیٹا حذف", "क्लाउड डेटा हटाएँ"))
                     }
 
                     TextButton(
@@ -474,7 +475,7 @@ fun CloudSyncBackupCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (lang == AppLanguage.URDU) "سائن آؤٹ" else "Sign Out")
+                        Text(lang.pick("Sign Out", "سائن آؤٹ", "साइन आउट"))
                     }
                 }
             }

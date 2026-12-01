@@ -14,11 +14,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
+import com.example.ui.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.ArrowUpward
+import com.example.ui.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.NotificationsActive
+import com.example.ui.icons.rounded.NotificationsActive
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.data.ActivityDirection
 import com.example.data.LedgerSummary
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.HeroDarkEnd
 import com.example.ui.theme.HeroDarkMid
 import com.example.ui.theme.HeroDarkStart
@@ -62,7 +63,10 @@ import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
+import com.example.ui.theme.localizedDirectionLabel
+import com.example.ui.theme.localizedEventTypeLabel
 import com.example.ui.theme.OutBadgeBgDark
 import com.example.ui.theme.OutBadgeBgLight
 import com.example.ui.theme.OutBadgeFgDark
@@ -100,14 +104,21 @@ fun formatDisplayDateTimeShort(millis: Long): String {
     return SimpleDateFormat("dd-MM-yyyy • hh:mm a", Locale.ENGLISH).format(Date(millis))
 }
 
-fun formatReminderOffsetLabel(minutesBefore: Long): String {
+fun formatReminderOffsetLabel(
+    minutesBefore: Long,
+    language: AppLanguage = AppLanguage.ENGLISH
+): String {
     return when (minutesBefore) {
-        0L -> "At event time"
-        60L -> "1 hour before"
-        180L -> "3 hours before"
-        1440L -> "1 day before"
-        2880L -> "2 days before"
-        else -> "$minutesBefore min before"
+        0L -> language.pick("At event time", "تقریب کے وقت", "इवेंट के समय")
+        60L -> language.pick("1 hour before", "1 گھنٹہ پہلے", "1 घंटे पहले")
+        180L -> language.pick("3 hours before", "3 گھنٹے پہلے", "3 घंटे पहले")
+        1440L -> language.pick("1 day before", "1 دن پہلے", "1 दिन पहले")
+        2880L -> language.pick("2 days before", "2 دن پہلے", "2 दिन पहले")
+        else -> language.pick(
+            "$minutesBefore min before",
+            "$minutesBefore منٹ پہلے",
+            "$minutesBefore मिनट पहले"
+        )
     }
 }
 
@@ -128,6 +139,8 @@ fun CategoryBadge(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val displayLabel = localizedEventTypeLabel(label, lang)
     val resolvedColor = adaptiveCategoryColor(color, isDark)
     Surface(
         color = resolvedColor.copy(alpha = if (isDark) 0.22f else 0.17f),
@@ -147,7 +160,7 @@ fun CategoryBadge(
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = label,
+                text = displayLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = resolvedColor,
                 fontWeight = FontWeight.Bold,
@@ -164,6 +177,8 @@ fun DirectionPill(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val dirLabel = localizedDirectionLabel(direction, lang, short = true)
     val bgColor = when (direction) {
         ActivityDirection.IN -> if (isDark) InBadgeBgDark else InBadgeBgLight
         ActivityDirection.OUT -> if (isDark) OutBadgeBgDark else OutBadgeBgLight
@@ -190,12 +205,12 @@ fun DirectionPill(
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = direction.shortLabel,
+                contentDescription = dirLabel,
                 tint = fgColor,
                 modifier = Modifier.size(14.dp)
             )
             Text(
-                text = direction.shortLabel,
+                text = dirLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = fgColor,
                 fontWeight = FontWeight.Bold
@@ -206,10 +221,12 @@ fun DirectionPill(
 
 @Composable
 fun ReminderStatusBadge(
-    label: String = "Reminder On",
+    label: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val resolvedLabel = label ?: lang.pick("Reminder On", "یاددہانی آن", "रिमाइंडर चालू")
     val bg = if (isDark) ReminderAmberBgDark else ReminderAmberBgLight
     val fg = if (isDark) ReminderAmberFgDark else ReminderAmberFgLight
     Surface(
@@ -230,7 +247,7 @@ fun ReminderStatusBadge(
                 modifier = Modifier.size(13.dp)
             )
             Text(
-                text = label,
+                text = resolvedLabel,
                 style = MaterialTheme.typography.labelSmall,
                 color = fg
             )
@@ -389,6 +406,7 @@ fun AutoCompleteDropdownField(
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val strings = LocalAppStrings.current
     val filteredOptions = remember(value, options) {
         val q = value.trim()
         if (q.isEmpty()) options
@@ -423,7 +441,7 @@ fun AutoCompleteDropdownField(
                         IconButton(onClick = { onValueChange("") }) {
                             Icon(
                                 imageVector = Icons.Rounded.Clear,
-                                contentDescription = "Clear",
+                                contentDescription = strings.clearFilter,
                                 modifier = Modifier.size(18.dp)
                             )
                         }

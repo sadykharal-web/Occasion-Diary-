@@ -18,9 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
+import com.example.ui.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.PictureAsPdf
+import com.example.ui.icons.rounded.PictureAsPdf
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -63,6 +63,7 @@ import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
+import com.example.ui.theme.localizedEventTypeLabel
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -173,7 +174,7 @@ private fun AnalyticsSheetContent(
                 )
                 Column {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "تجزیہ اور چارٹس" else "Analytics & Charts",
+                        text = lang.pick("Analytics & Charts", "تجزیہ اور چارٹس", "विश्लेषण और चार्ट्स"),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
@@ -211,11 +212,11 @@ private fun AnalyticsSheetContent(
                         modifier = Modifier.size(44.dp)
                     )
                     Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "چارٹس دیکھنے کے لیے کم از کم ایک اینٹری شامل کریں"
-                        } else {
-                            "Add entries to see monthly and category charts"
-                        },
+                        text = lang.pick(
+                            "Add entries to see monthly and category charts",
+                            "چارٹس دیکھنے کے لیے کم از کم ایک اینٹری شامل کریں",
+                            "मासिक और श्रेणी चार्ट देखने के लिए कम से कम एक एंट्री जोड़ें"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -240,7 +241,7 @@ private fun AnalyticsSheetContent(
                     modifier = Modifier.weight(1f)
                 )
                 AnalyticsKpiTile(
-                    label = if (lang == AppLanguage.URDU) "خالص" else "Net",
+                    label = strings.netLabel,
                     value = "${if (net >= 0) "+" else ""}${formatNeondraAmount(net)}",
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
@@ -265,13 +266,13 @@ private fun AnalyticsSheetContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "ماہانہ آمدن بمقابلہ خرچ" else "Monthly In vs Out",
+                            text = lang.pick("Monthly In vs Out", "ماہانہ آمدن بمقابلہ خرچ", "मासिक आवक बनाम जावक"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            ChartLegendDot(color = inColor, label = if (lang == AppLanguage.URDU) "آمدن" else "In")
-                            ChartLegendDot(color = outColor, label = if (lang == AppLanguage.URDU) "خرچ" else "Out")
+                            ChartLegendDot(color = inColor, label = strings.inShortLabel)
+                            ChartLegendDot(color = outColor, label = strings.outShortLabel)
                         }
                     }
 
@@ -355,7 +356,7 @@ private fun AnalyticsSheetContent(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "ایونٹ کی اقسام کے لحاظ سے حساب" else "Breakdown by Event Type",
+                            text = lang.pick("Breakdown by Event Type", "ایونٹ کی اقسام کے لحاظ سے حساب", "इवेंट श्रेणियों के अनुसार विवरण"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -430,9 +431,9 @@ private fun AnalyticsSheetContent(
                                                     .background(slice.color)
                                             )
                                             Text(
-                                                text = slice.name,
+                                                text = localizedEventTypeLabel(slice.name, lang),
                                                 style = MaterialTheme.typography.labelMedium,
-                                                fontFamily = NotoArabicFamily,
+                                                fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -466,7 +467,7 @@ private fun AnalyticsSheetContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "نمایاں خاندان (لین دین کے لحاظ سے)" else "Top Active Families",
+                            text = lang.pick("Top Active Families", "نمایاں خاندان (لین دین کے لحاظ سے)", "प्रमुख सक्रिय परिवार"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

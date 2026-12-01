@@ -10,8 +10,17 @@ import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
 import com.example.ui.screens.UpcomingOccasionItem
 import com.example.ui.screens.buildUpcomingOccasionItems
+import com.example.ui.screens.formatKgGiftItem
 import com.example.ui.screens.formatRelativeDayBadge
+import com.example.ui.screens.formatSuitGiftItem
 import com.example.ui.screens.localDayStartMillis
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.EnglishStrings
+import com.example.ui.theme.HindiStrings
+import com.example.ui.theme.UrduStrings
+import com.example.ui.theme.localizedDirectionLabel
+import com.example.ui.theme.localizedEventTypeLabel
+import com.example.ui.theme.stringsForLanguage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -1836,6 +1845,87 @@ class LedgerLogicTest {
             "/data/user/0/app/files/dues_receipts/receipt_1.jpg",
             merged.transactions.first().receiptPath
         )
+    }
+
+    @Test
+    fun `EnglishStrings contain no Urdu script and HindiStrings localize core labels`() {
+        val urduRegex = Regex("[\u0600-\u06FF]")
+        val englishFields = listOf(
+            EnglishStrings.navEvents,
+            EnglishStrings.navFamilies,
+            EnglishStrings.navWorld,
+            EnglishStrings.navDues,
+            EnglishStrings.navSettings,
+            EnglishStrings.neondraLabel,
+            EnglishStrings.cashLabel,
+            EnglishStrings.haarLabel,
+            EnglishStrings.salamiLabel,
+            EnglishStrings.giftsLabel,
+            EnglishStrings.homeGiftLabel,
+            EnglishStrings.fatherPrefix,
+            EnglishStrings.directionInLabel,
+            EnglishStrings.directionOutLabel,
+            EnglishStrings.fullEntry,
+            EnglishStrings.newEntryLabel
+        )
+        englishFields.forEach { value ->
+            assertFalse("Unexpected Urdu script in English label: $value", urduRegex.containsMatchIn(value))
+        }
+
+        assertEquals("Neondra", EnglishStrings.neondraLabel)
+        assertEquals("Cash", EnglishStrings.cashLabel)
+        assertEquals("S/O:", EnglishStrings.fatherPrefix)
+        assertEquals("نیوندرا", UrduStrings.neondraLabel)
+        assertEquals("نقد", UrduStrings.cashLabel)
+        assertEquals("ولد:", UrduStrings.fatherPrefix)
+        assertEquals("न्योंदरा", HindiStrings.neondraLabel)
+        assertEquals("नकद", HindiStrings.cashLabel)
+        assertEquals("पिता:", HindiStrings.fatherPrefix)
+        assertEquals(HindiStrings, stringsForLanguage(AppLanguage.HINDI))
+    }
+
+    @Test
+    fun `localizedEventTypeLabel and localizedDirectionLabel translate canonical keys across English Urdu and Hindi`() {
+        assertEquals("Wedding", localizedEventTypeLabel("شادی", AppLanguage.ENGLISH))
+        assertEquals("شادی", localizedEventTypeLabel("شادی", AppLanguage.URDU))
+        assertEquals("शादी", localizedEventTypeLabel("شادی", AppLanguage.HINDI))
+
+        assertEquals("Nikah", localizedEventTypeLabel("نکاح", AppLanguage.ENGLISH))
+        assertEquals("निकाह", localizedEventTypeLabel("نکاح", AppLanguage.HINDI))
+
+        assertEquals("Aqiqah", localizedEventTypeLabel("عقیقہ", AppLanguage.ENGLISH))
+        assertEquals("अक़ीक़ा", localizedEventTypeLabel("عقیقہ", AppLanguage.HINDI))
+
+        assertEquals("Birthday", localizedEventTypeLabel("سالگرہ", AppLanguage.ENGLISH))
+        assertEquals("जन्मदिन", localizedEventTypeLabel("سالگرہ", AppLanguage.HINDI))
+
+        assertEquals("In", localizedDirectionLabel(ActivityDirection.IN, AppLanguage.ENGLISH, short = true))
+        assertEquals("Out (Given)", localizedDirectionLabel(ActivityDirection.OUT, AppLanguage.ENGLISH, short = false))
+        assertEquals(HindiStrings.inShortLabel, localizedDirectionLabel(ActivityDirection.IN, AppLanguage.HINDI, short = true))
+        assertEquals(HindiStrings.directionOutLabel, localizedDirectionLabel(ActivityDirection.OUT, AppLanguage.HINDI, short = false))
+        assertEquals(UrduStrings.inShortLabel, localizedDirectionLabel(ActivityDirection.IN, AppLanguage.URDU, short = true))
+    }
+
+    @Test
+    fun `formatReminderOffsetLabel formatRelativeDayBadge and gift formatters support English Urdu and Hindi`() {
+        assertEquals("1 hour before", formatReminderOffsetLabel(60L, AppLanguage.ENGLISH))
+        assertEquals("1 گھنٹہ پہلے", formatReminderOffsetLabel(60L, AppLanguage.URDU))
+        assertEquals("1 घंटे पहले", formatReminderOffsetLabel(60L, AppLanguage.HINDI))
+
+        val now = 1764000000000L
+        val today = localDayStartMillis(now)
+        assertEquals("Today", formatRelativeDayBadge(today, now, AppLanguage.ENGLISH))
+        assertEquals("آج", formatRelativeDayBadge(today, now, AppLanguage.URDU))
+        assertEquals("आज", formatRelativeDayBadge(today, now, AppLanguage.HINDI))
+        assertEquals("2 दिन में", formatRelativeDayBadge(today + TimeUnit.DAYS.toMillis(2), now, AppLanguage.HINDI))
+
+        assertEquals("2 Ladies Suit", formatSuitGiftItem("زنانہ سوٹ", 2, AppLanguage.ENGLISH))
+        assertEquals("دو زنانہ سوٹ", formatSuitGiftItem("زنانہ سوٹ", 2, AppLanguage.URDU))
+        assertEquals("2 महिला सूट", formatSuitGiftItem("زنانہ سوٹ", 2, AppLanguage.HINDI))
+
+        assertEquals("3 kg Mango", formatKgGiftItem("آم", 3, AppLanguage.ENGLISH))
+        assertEquals("تین کلوگرام آم", formatKgGiftItem("آم", 3, AppLanguage.URDU))
+        assertEquals("3 किलो आम", formatKgGiftItem("آم", 3, AppLanguage.HINDI))
     }
 }
 

@@ -19,16 +19,14 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Book
-import androidx.compose.material.icons.outlined.Groups
+import com.example.ui.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material.icons.outlined.ReceiptLong
-import androidx.compose.material.icons.rounded.Book
-import androidx.compose.material.icons.rounded.Groups
+import com.example.ui.icons.outlined.Public
+import com.example.ui.icons.outlined.ReceiptLong
+import com.example.ui.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.ReceiptLong
+import com.example.ui.icons.rounded.Public
+import com.example.ui.icons.rounded.ReceiptLong
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -89,7 +87,6 @@ import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.DuesScreen
 import com.example.ui.screens.FamiliesScreen
-import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.WorldScreen
@@ -102,7 +99,6 @@ import com.example.ui.theme.stringsForLanguage
 import com.example.ui.viewmodel.DuesViewModel
 import com.example.ui.viewmodel.LedgerViewModel
 
-const val ROUTE_LEDGER = "ledger"
 const val ROUTE_FAMILIES = "families"
 const val ROUTE_WORLD = "world"
 const val ROUTE_DUES = "dues"
@@ -117,7 +113,6 @@ private enum class TopTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    LEDGER(ROUTE_LEDGER, R.string.nav_ledger, Icons.Rounded.Book, Icons.Outlined.Book),
     FAMILIES(ROUTE_FAMILIES, R.string.nav_families, Icons.Rounded.Groups, Icons.Outlined.Groups),
     WORLD(ROUTE_WORLD, R.string.nav_world, Icons.Rounded.Public, Icons.Outlined.Public),
     DUES(ROUTE_DUES, R.string.nav_dues, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
@@ -236,11 +231,6 @@ fun OccasionDiaryAppShell(
     val context = LocalContext.current
 
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    val selectedFilter by viewModel.selectedFilter.collectAsStateWithLifecycle()
-    val selectedAddress by viewModel.selectedAddress.collectAsStateWithLifecycle()
-    val selectedEventTypes by viewModel.selectedEventTypes.collectAsStateWithLifecycle()
-    val selectedSortOrder by viewModel.selectedSortOrder.collectAsStateWithLifecycle()
     val dateRangeFilter by viewModel.dateRangeFilter.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
@@ -395,7 +385,6 @@ fun OccasionDiaryAppShell(
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
                             val tabLabel = when (tab) {
-                                TopTab.LEDGER -> strings.navEvents
                                 TopTab.FAMILIES -> strings.navFamilies
                                 TopTab.WORLD -> strings.navWorld
                                 TopTab.DUES -> strings.navDues
@@ -442,7 +431,6 @@ fun OccasionDiaryAppShell(
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
                             val tabLabel = when (tab) {
-                                TopTab.LEDGER -> strings.navEvents
                                 TopTab.FAMILIES -> strings.navFamilies
                                 TopTab.WORLD -> strings.navWorld
                                 TopTab.DUES -> strings.navDues
@@ -480,92 +468,9 @@ fun OccasionDiaryAppShell(
 
                 NavHost(
                     navController = navController,
-                    startDestination = ROUTE_LEDGER,
+                    startDestination = ROUTE_FAMILIES,
                     modifier = Modifier.weight(1f)
                 ) {
-                    composable(ROUTE_LEDGER) {
-                        LedgerScreen(
-                            state = dashboardState,
-                            searchQuery = searchQuery,
-                            onSearchQueryChange = viewModel::setSearchQuery,
-                            selectedFilter = selectedFilter,
-                            onFilterChange = viewModel::setFilter,
-                            selectedAddress = selectedAddress,
-                            onAddressFilterChange = viewModel::setAddressFilter,
-                            selectedEventTypes = selectedEventTypes,
-                            onToggleEventTypeFilter = viewModel::toggleEventTypeFilter,
-                            onClearEventTypeFilters = viewModel::clearEventTypeFilters,
-                            sortOrder = selectedSortOrder,
-                            onSortOrderChange = viewModel::setSortOrder,
-                            dateRangeFilter = dateRangeFilter,
-                            onDateRangeChange = viewModel::setDateRangeFilter,
-                            onClearDateRange = viewModel::clearDateRangeFilter,
-                            onClearAllFilters = viewModel::clearAllLedgerFilters,
-                            onManageCategoriesClick = {
-                                navController.navigate(ROUTE_CATEGORIES)
-                            },
-                            onQuickNeondraClick = {
-                                prefilledQuickNeondraFamily = null
-                                prefilledQuickNeondraEventDate = null
-                                prefilledQuickNeondraEventName = null
-                                prefilledQuickNeondraEventType = null
-                                showQuickNeondraSheet = true
-                            },
-                            onActivityClick = { act ->
-                                selectedActivityId = act.id
-                                navController.navigate(ROUTE_DETAIL)
-                            },
-                            onEditActivityClick = { act ->
-                                editingActivity = act
-                                prefilledFamily = null
-                                prefilledDateMillis = null
-                                prefilledEventName = null
-                                prefilledEventType = null
-                                navController.navigate(ROUTE_EDITOR)
-                            },
-                            onAddNeondraToEventList = { eventName, eventDateMillis, eventType ->
-                                prefilledQuickNeondraFamily = null
-                                prefilledQuickNeondraEventName = eventName
-                                prefilledQuickNeondraEventDate = eventDateMillis
-                                prefilledQuickNeondraEventType = eventType
-                                showQuickNeondraSheet = true
-                            },
-                            onAddToEventList = { eventName, eventDateMillis, eventType ->
-                                editingActivity = null
-                                prefilledFamily = null
-                                prefilledDateMillis = eventDateMillis
-                                prefilledEventName = eventName
-                                prefilledEventType = eventType
-                                navController.navigate(ROUTE_EDITOR)
-                            },
-                            onSaveFamily = { fam -> viewModel.saveFamily(context, fam) },
-                            onDeleteFamily = { id -> viewModel.deleteFamily(context, id) },
-                            onQuickNeondraForFamily = { fam ->
-                                prefilledQuickNeondraFamily = fam
-                                prefilledQuickNeondraEventDate = null
-                                prefilledQuickNeondraEventName = null
-                                prefilledQuickNeondraEventType = null
-                                showQuickNeondraSheet = true
-                            },
-                            onNewActivityForFamily = { fam ->
-                                editingActivity = null
-                                prefilledFamily = fam
-                                prefilledDateMillis = null
-                                prefilledEventName = null
-                                prefilledEventType = null
-                                navController.navigate(ROUTE_EDITOR)
-                            },
-                            onAddClick = {
-                                editingActivity = null
-                                prefilledFamily = null
-                                prefilledDateMillis = null
-                                prefilledEventName = null
-                                prefilledEventType = null
-                                navController.navigate(ROUTE_EDITOR)
-                            }
-                        )
-                    }
-
                     composable(ROUTE_FAMILIES) {
                         FamiliesScreen(
                             state = dashboardState,
@@ -601,6 +506,32 @@ fun OccasionDiaryAppShell(
                                 prefilledEventType = eventType
                                 navController.navigate(ROUTE_EDITOR)
                             },
+                            onQuickNeondraClick = {
+                                prefilledQuickNeondraFamily = null
+                                prefilledQuickNeondraEventDate = null
+                                prefilledQuickNeondraEventName = null
+                                prefilledQuickNeondraEventType = null
+                                showQuickNeondraSheet = true
+                            },
+                            onAddClick = {
+                                editingActivity = null
+                                prefilledFamily = null
+                                prefilledDateMillis = null
+                                prefilledEventName = null
+                                prefilledEventType = null
+                                navController.navigate(ROUTE_EDITOR)
+                            },
+                            onEditActivityClick = { act ->
+                                editingActivity = act
+                                prefilledFamily = null
+                                prefilledDateMillis = null
+                                prefilledEventName = null
+                                prefilledEventType = null
+                                navController.navigate(ROUTE_EDITOR)
+                            },
+                            dateRangeFilter = dateRangeFilter,
+                            onDateRangeChange = viewModel::setDateRangeFilter,
+                            onClearDateRange = viewModel::clearDateRangeFilter,
                             onRenameEventGroup = { activityIds, eventIds, newTitle ->
                                 viewModel.renameEventGroup(
                                     activityIds = activityIds,

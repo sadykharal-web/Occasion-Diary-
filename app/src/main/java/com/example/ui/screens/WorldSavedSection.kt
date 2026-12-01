@@ -35,12 +35,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Bookmarks
+import com.example.ui.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
+import com.example.ui.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.Description
+import com.example.ui.icons.rounded.Fullscreen
+import com.example.ui.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -76,6 +76,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.world.OfflineBundleLookup
 import com.example.world.SavedWorldItem
 import com.example.world.WorldOfflineStorage
@@ -92,6 +94,8 @@ fun WorldSavedLibraryView(
     onDeleteItem: (SavedWorldItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var itemToDelete by remember { mutableStateOf<SavedWorldItem?>(null) }
 
@@ -102,8 +106,21 @@ fun WorldSavedLibraryView(
     itemToDelete?.let { target ->
         AlertDialog(
             onDismissRequest = { itemToDelete = null },
-            title = { Text("Delete Saved File?", fontWeight = FontWeight.Bold) },
-            text = { Text("Remove \"${target.title}\" from device storage?") },
+            title = {
+                Text(
+                    lang.pick("Delete Saved File?", "محفوظ فائل حذف کریں؟", "सेव फ़ाइल हटाएँ?"),
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Text(
+                    lang.pick(
+                        "Remove \"${target.title}\" from device storage?",
+                        "کیا \"${target.title}\" کو ڈیوائس سے ہٹا دیں؟",
+                        "\"${target.title}\" को डिवाइस स्टोरेज से हटाएँ?"
+                    )
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = {
@@ -112,12 +129,12 @@ fun WorldSavedLibraryView(
                     },
                     modifier = Modifier.testTag("world_saved_delete_confirm")
                 ) {
-                    Text("Delete")
+                    Text(strings.deleteLabel)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { itemToDelete = null }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -131,11 +148,11 @@ fun WorldSavedLibraryView(
         OutlinedTextField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = { Text("Search saved files...") },
+            placeholder = { Text(lang.pick("Search saved files...", "محفوظ فائلیں تلاش کریں...", "सेव फ़ाइलें खोजें...")) },
             leadingIcon = {
                 Icon(
                     imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search saved files"
+                    contentDescription = strings.searchPlaceholder
                 )
             },
             trailingIcon = {
@@ -148,7 +165,7 @@ fun WorldSavedLibraryView(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Clear,
-                            contentDescription = "Clear search"
+                            contentDescription = strings.clearFilter
                         )
                     }
                 }
@@ -197,16 +214,24 @@ fun WorldSavedLibraryView(
                             modifier = Modifier.size(38.dp)
                         )
                         Text(
-                            text = if (searchQuery.isBlank()) "No saved files yet" else "No matching saved files",
+                            text = if (searchQuery.isBlank()) {
+                                lang.pick("No saved files yet", "ابھی کوئی محفوظ فائل نہیں", "अभी कोई सेव फ़ाइल नहीं है")
+                            } else {
+                                lang.pick("No matching saved files", "کوئی ملتی جلتی فائل نہیں ملی", "कोई मिलती-जुलती फ़ाइल नहीं मिली")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
                         Text(
                             text = if (searchQuery.isBlank()) {
-                                "Tap the download icon in the top bar while viewing a webpage to save it locally."
+                                lang.pick(
+                                    "Tap the download icon in the top bar while viewing a webpage to save it locally.",
+                                    "آف لائن محفوظ کرنے کے لیے ویب پیج دیکھتے ہوئے اوپر ڈاؤن لوڈ آئیکن دبائیں۔",
+                                    "ऑफ़लाइन सेव करने के लिए वेबपेज देखते समय ऊपर डाउनलोड आइकन दबाएँ।"
+                                )
                             } else {
-                                "Try a different search keyword."
+                                lang.pick("Try a different search keyword.", "کوئی دوسرا لفظ آزمائیں۔", "कोई दूसरा शब्द खोजें।")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,6 +270,7 @@ private fun SavedWorldItemCard(
     onOpen: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -287,7 +313,7 @@ private fun SavedWorldItemCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "Read/Play",
+                    text = lang.pick("Read/Play", "پڑھیں / چلائیں", "पढ़ें / चलाएँ"),
                     style = MaterialTheme.typography.titleMedium,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -322,6 +348,7 @@ fun OfflineWorldViewer(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     var bundleLookup by remember(item.id) { mutableStateOf<OfflineBundleLookup?>(null) }
     var htmlPayload by remember(item.id) { mutableStateOf<String?>(null) }
@@ -380,7 +407,7 @@ fun OfflineWorldViewer(
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Back to saved files"
+                                contentDescription = lang.pick("Back to saved files", "واپس", "वापस")
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
@@ -392,7 +419,7 @@ fun OfflineWorldViewer(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "Saved offline",
+                                text = lang.pick("Saved offline", "آف لائن محفوظ", "ऑफ़लाइन सेव"),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -409,7 +436,7 @@ fun OfflineWorldViewer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Reload saved file"
+                                contentDescription = lang.pick("Reload saved file", "دوبارہ لوڈ کریں", "पुनः लोड करें")
                             )
                         }
                         IconButton(
@@ -420,7 +447,7 @@ fun OfflineWorldViewer(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Fullscreen,
-                                contentDescription = "Full screen"
+                                contentDescription = lang.pick("Full screen", "فل اسکرین", "फ़ुल स्क्रीन")
                             )
                         }
                     }
@@ -449,7 +476,11 @@ fun OfflineWorldViewer(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = if (rendererFailed) "Offline viewer stopped responding." else "Saved file could not be opened.",
+                            text = if (rendererFailed) {
+                                lang.pick("Offline viewer stopped responding.", "آف لائن ویور نے کام بند کر دیا۔", "ऑफ़लाइन व्यूअर ने काम करना बंद कर दिया।")
+                            } else {
+                                lang.pick("Saved file could not be opened.", "محفوظ فائل نہیں کھل سکی۔", "सेव की गई फ़ाइल खोली नहीं जा सकी।")
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
@@ -457,7 +488,7 @@ fun OfflineWorldViewer(
                             rendererFailed = false
                             reloadNonce++
                         }) {
-                            Text("Retry")
+                            Text(lang.pick("Retry", "دوبارہ کوشش", "पुनः प्रयास"))
                         }
                     }
                 }

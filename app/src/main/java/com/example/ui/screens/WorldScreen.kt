@@ -45,13 +45,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.rounded.Bookmarks
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
+import com.example.ui.icons.rounded.Bookmarks
+import com.example.ui.icons.rounded.Download
+import com.example.ui.icons.rounded.Fullscreen
+import com.example.ui.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WifiOff
+import com.example.ui.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
@@ -87,6 +87,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.example.ui.theme.LocalAppLanguage
 import com.example.world.SavedWorldItem
 import com.example.world.WorldOfflineStorage
 import kotlinx.coroutines.launch
@@ -407,6 +408,7 @@ fun WorldScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val coroutineScope = rememberCoroutineScope()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
@@ -530,7 +532,7 @@ fun WorldScreen(
                                 )
                             }
                             Text(
-                                text = "Saved Files",
+                                text = lang.pick("Saved Files", "محفوظ فائلیں", "सेव फ़ाइलें"),
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -583,7 +585,11 @@ fun WorldScreen(
                                     if (isSavingOffline) return@IconButton
                                     val activeWebView = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
                                     if (activeWebView == null || rendererCrashed || hasError) {
-                                        offlineBannerMessage = "Load a webpage first before downloading."
+                                        offlineBannerMessage = lang.pick(
+                                            "Load a webpage first before downloading.",
+                                            "ڈاؤن لوڈ سے پہلے ویب پیج لوڈ کریں۔",
+                                            "डाउनलोड करने से पहले वेबपेज लोड करें।"
+                                        )
                                         return@IconButton
                                     }
                                     isSavingOffline = true
@@ -597,9 +603,17 @@ fun WorldScreen(
                                         isSavingOffline = false
                                         result.onSuccess { saved ->
                                             savedItems = WorldOfflineStorage.loadSavedItems(context)
-                                            offlineBannerMessage = "Downloaded \"${saved.title}\" to Saved."
+                                            offlineBannerMessage = lang.pick(
+                                                "Downloaded \"${saved.title}\" to Saved.",
+                                                "\"${saved.title}\" محفوظ فائلوں میں شامل ہو گیا۔",
+                                                "\"${saved.title}\" सेव फ़ाइलों में डाउनलोड हो गया।"
+                                            )
                                         }.onFailure { err ->
-                                            offlineBannerMessage = err.localizedMessage ?: "Could not download webpage."
+                                            offlineBannerMessage = err.localizedMessage ?: lang.pick(
+                                                "Could not download webpage.",
+                                                "ویب پیج ڈاؤن لوڈ نہیں ہو سکا۔",
+                                                "वेबपेज डाउनलोड नहीं हो सका।"
+                                            )
                                         }
                                     }
                                 },
@@ -748,7 +762,7 @@ fun WorldScreen(
                         modifier = Modifier.weight(1f)
                     )
                     Text(
-                        text = "Dismiss",
+                        text = lang.pick("Dismiss", "بند کریں", "बंद करें"),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -771,7 +785,11 @@ fun WorldScreen(
                 onDeleteItem = { item ->
                     coroutineScope.launch {
                         savedItems = WorldOfflineStorage.deleteSavedItem(context, item.id)
-                        offlineBannerMessage = "Removed \"${item.title}\" from Saved."
+                        offlineBannerMessage = lang.pick(
+                            "Removed \"${item.title}\" from Saved.",
+                            "\"${item.title}\" محفوظ فائلوں سے ہٹا دیا گیا۔",
+                            "\"${item.title}\" सेव फ़ाइलों से हटाया गया।"
+                        )
                     }
                 },
                 modifier = Modifier
@@ -1031,7 +1049,7 @@ fun WorldScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Retry")
+                                Text(lang.pick("Retry", "دوبارہ کوشش", "पुनः प्रयास"))
                             }
                         }
                     }

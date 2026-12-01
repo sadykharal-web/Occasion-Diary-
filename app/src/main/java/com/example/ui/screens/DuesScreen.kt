@@ -37,29 +37,29 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import com.example.ui.icons.automirrored.rounded.Sort
+import com.example.ui.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AddAPhoto
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.CalendarToday
+import com.example.ui.icons.rounded.AddAPhoto
+import com.example.ui.icons.rounded.ArrowDownward
+import com.example.ui.icons.rounded.ArrowUpward
+import com.example.ui.icons.rounded.BarChart
+import com.example.ui.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Contacts
+import com.example.ui.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Image
+import com.example.ui.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.PersonAdd
+import com.example.ui.icons.rounded.Mic
+import com.example.ui.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.ReceiptLong
-import androidx.compose.material.icons.rounded.Schedule
+import com.example.ui.icons.rounded.PictureAsPdf
+import com.example.ui.icons.rounded.ReceiptLong
+import com.example.ui.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -259,17 +259,17 @@ fun DuesScreen(
             onDismissRequest = { deletingAccount = null },
             title = {
                 Text(
-                    if (lang == AppLanguage.URDU) "کھاتہ حذف کریں؟" else "Delete Account?",
+                    lang.pick("Delete Account?", "کھاتہ حذف کریں؟", "खाता हटाएँ?"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    if (lang == AppLanguage.URDU) {
-                        "کیا آپ واقعی \"${target.name}\" اور اس کی تمام لین دین حذف کرنا چاہتے ہیں؟"
-                    } else {
-                        "Delete \"${target.name}\" and all its transactions from Dues Khata?"
-                    }
+                    lang.pick(
+                        en = "Delete \"${target.name}\" and all its transactions from Dues Khata?",
+                        ur = "کیا آپ واقعی \"${target.name}\" اور اس کی تمام لین دین حذف کرنا چاہتے ہیں؟",
+                        hi = "क्या आप वाकई \"${target.name}\" और इसके सभी लेन-देन ड्यूज़ खाता से हटाना चाहते हैं?"
+                    )
                 )
             },
             confirmButton = {
@@ -283,14 +283,14 @@ fun DuesScreen(
                     }
                 ) {
                     Text(
-                        if (lang == AppLanguage.URDU) "حذف کریں" else "Delete",
+                        lang.pick("Delete", "حذف کریں", "हटाएँ"),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingAccount = null }) {
-                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                    Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
                 }
             }
         )
@@ -301,17 +301,17 @@ fun DuesScreen(
             onDismissRequest = { deletingTx = null },
             title = {
                 Text(
-                    if (lang == AppLanguage.URDU) "اینٹری حذف کریں؟" else "Delete Entry?",
+                    lang.pick("Delete Entry?", "اینٹری حذف کریں؟", "एंट्री हटाएँ?"),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    if (lang == AppLanguage.URDU) {
-                        "کیا آپ ${formatNeondraAmount(tx.amount)} کی یہ اینٹری حذف کرنا چاہتے ہیں؟"
-                    } else {
-                        "Delete this entry of ${formatNeondraAmount(tx.amount)}?"
-                    }
+                    lang.pick(
+                        en = "Delete this entry of ${formatNeondraAmount(tx.amount)}?",
+                        ur = "کیا آپ ${formatNeondraAmount(tx.amount)} کی یہ اینٹری حذف کرنا چاہتے ہیں؟",
+                        hi = "क्या आप ${formatNeondraAmount(tx.amount)} की यह एंट्री हटाना चाहते हैं?"
+                    )
                 )
             },
             confirmButton = {
@@ -322,14 +322,14 @@ fun DuesScreen(
                     }
                 ) {
                     Text(
-                        if (lang == AppLanguage.URDU) "حذف کریں" else "Delete",
+                        lang.pick("Delete", "حذف کریں", "हटाएँ"),
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingTx = null }) {
-                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                    Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
                 }
             }
         )
@@ -394,7 +394,7 @@ fun DuesScreen(
                     editingTx = null
                     editingTxInitialType = if (bal > 0L) DueTransactionType.YOU_GOT else DueTransactionType.YOU_GAVE
                     editingTxInitialAmount = abs(bal)
-                    editingTxInitialNote = if (lang == AppLanguage.URDU) "حساب برابر" else "Settled"
+                    editingTxInitialNote = lang.pick("Settled", "حساب برابر", "हिसाब बराबर")
                     editingTxAccountId = selectedSummary.account.id
                 }
             },
@@ -425,7 +425,7 @@ fun DuesScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PersonAdd,
-                    contentDescription = if (lang == AppLanguage.URDU) "نیا کھاتہ" else "Add Khata Account"
+                    contentDescription = lang.pick("Add Khata Account", "نیا کھاتہ", "नया खाता")
                 )
             }
         }
@@ -473,7 +473,7 @@ fun DuesScreen(
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = if (lang == AppLanguage.URDU) "نیا کھاتہ" else "New Account",
+                                text = lang.pick("New Account", "نیا کھاتہ", "नया खाता"),
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -499,7 +499,7 @@ fun DuesScreen(
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (lang == AppLanguage.URDU) "لین دین" else "Add Entry",
+                                    text = lang.pick("Add Entry", "لین دین", "एंट्री जोड़ें"),
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -536,8 +536,11 @@ fun DuesScreen(
                         onValueChange = onSearchQueryChange,
                         placeholder = {
                             Text(
-                                if (lang == AppLanguage.URDU) "نام، فون، ایڈریس یا نوٹ تلاش کریں..."
-                                else "Search name, phone, address, or note..."
+                                lang.pick(
+                                    en = "Search name, phone, address, or note...",
+                                    ur = "نام، فون، ایڈریس یا نوٹ تلاش کریں...",
+                                    hi = "नाम, फ़ोन, पता या नोट खोजें..."
+                                )
                             )
                         },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
@@ -577,10 +580,10 @@ fun DuesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         val filters = listOf(
-                            DuesBalanceFilter.ALL to (if (lang == AppLanguage.URDU) "سب" else "All"),
-                            DuesBalanceFilter.TO_GET to (if (lang == AppLanguage.URDU) "لینا ہے" else "You'll Get"),
-                            DuesBalanceFilter.TO_GIVE to (if (lang == AppLanguage.URDU) "دینا ہے" else "You'll Give"),
-                            DuesBalanceFilter.SETTLED to (if (lang == AppLanguage.URDU) "برابر" else "Settled")
+                            DuesBalanceFilter.ALL to lang.pick("All", "سب", "सभी"),
+                            DuesBalanceFilter.TO_GET to lang.pick("You'll Get", "لینا ہے", "लेना है"),
+                            DuesBalanceFilter.TO_GIVE to lang.pick("You'll Give", "دینا ہے", "देना है"),
+                            DuesBalanceFilter.SETTLED to lang.pick("Settled", "برابر", "बराबर")
                         )
                         filters.forEach { (filter, label) ->
                             FilterChip(
@@ -604,9 +607,9 @@ fun DuesScreen(
                                 },
                                 label = {
                                     val sortLabel = when (uiState.sortOrder) {
-                                        DuesSortOrder.RECENT -> if (lang == AppLanguage.URDU) "تازہ" else "Recent"
-                                        DuesSortOrder.HIGHEST_BALANCE -> if (lang == AppLanguage.URDU) "زیادہ رقم" else "Highest"
-                                        DuesSortOrder.NAME_AZ -> if (lang == AppLanguage.URDU) "نام" else "Name"
+                                        DuesSortOrder.RECENT -> lang.pick("Recent", "تازہ", "ताज़ा")
+                                        DuesSortOrder.HIGHEST_BALANCE -> lang.pick("Highest", "زیادہ رقم", "सबसे अधिक")
+                                        DuesSortOrder.NAME_AZ -> lang.pick("Name", "نام", "नाम")
                                     }
                                     Text("${strings.sortPrefix}: $sortLabel", fontWeight = FontWeight.SemiBold)
                                 },
@@ -618,9 +621,9 @@ fun DuesScreen(
                             ) {
                                 DuesSortOrder.entries.forEach { option ->
                                     val label = when (option) {
-                                        DuesSortOrder.RECENT -> if (lang == AppLanguage.URDU) "تازہ ترین" else "Most Recent"
-                                        DuesSortOrder.HIGHEST_BALANCE -> if (lang == AppLanguage.URDU) "زیادہ بیلنس" else "Highest Balance"
-                                        DuesSortOrder.NAME_AZ -> if (lang == AppLanguage.URDU) "نام (A-Z)" else "Name (A-Z)"
+                                        DuesSortOrder.RECENT -> lang.pick("Most Recent", "تازہ ترین", "सबसे ताज़ा")
+                                        DuesSortOrder.HIGHEST_BALANCE -> lang.pick("Highest Balance", "زیادہ بیلنس", "सबसे अधिक बैलेंस")
+                                        DuesSortOrder.NAME_AZ -> lang.pick("Name (A-Z)", "نام (A-Z)", "नाम (A-Z)")
                                     }
                                     DropdownMenuItem(
                                         text = {
@@ -680,20 +683,28 @@ fun DuesScreen(
                                 }
                                 Text(
                                     text = if (uiState.accountSummaries.isEmpty()) {
-                                        if (lang == AppLanguage.URDU) "الگ ڈیوز کھاتہ خالی ہے" else "Your Separate Dues Khata is Empty"
+                                        lang.pick(
+                                            en = "Your Separate Dues Khata is Empty",
+                                            ur = "الگ ڈیوز کھاتہ خالی ہے",
+                                            hi = "आपका अलग ड्यूज़ खाता खाली है"
+                                        )
                                     } else {
-                                        if (lang == AppLanguage.URDU) "کوئی کھاتہ نہیں ملا" else "No matching accounts found"
+                                        lang.pick(
+                                            en = "No matching accounts found",
+                                            ur = "کوئی کھاتہ نہیں ملا",
+                                            hi = "कोई मिलता खाता नहीं मिला"
+                                        )
                                     },
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = if (lang == AppLanguage.URDU) {
-                                        "یہ کھاتہ ایونٹس، فیملیز اور ورلڈ سے بالکل الگ ہے۔ ذاتی لین دین اور ادھار کا حساب رکھنے کے لیے نیا کھاتہ شامل کریں۔"
-                                    } else {
-                                        "Completely separate from Events, Families, and World. Add a person or shop to track personal dues and repayments."
-                                    },
+                                    text = lang.pick(
+                                        en = "Completely separate from Events, Families, and World. Add a person or shop to track personal dues and repayments.",
+                                        ur = "یہ کھاتہ ایونٹس، فیملیز اور ورلڈ سے بالکل الگ ہے۔ ذاتی لین دین اور ادھار کا حساب رکھنے کے لیے نیا کھاتہ شامل کریں۔",
+                                        hi = "यह इवेंट्स, परिवार और वर्ल्ड से बिल्कुल अलग है। व्यक्तिगत उधार और भुगतान का हिसाब रखने के लिए व्यक्ति या दुकान जोड़ें।"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     textAlign = TextAlign.Center
@@ -705,7 +716,7 @@ fun DuesScreen(
                                     ) {
                                         Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text(if (lang == AppLanguage.URDU) "پہلا کھاتہ بنائیں" else "Create First Account")
+                                        Text(lang.pick("Create First Account", "پہلا کھاتہ بنائیں", "पहला खाता बनाएँ"))
                                     }
                                 }
                             }
@@ -771,7 +782,7 @@ private fun DuesHeroCard(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "ڈیوز کھاتہ (خالص بیلنس)" else "Dues Khata • Net Balance",
+                        text = lang.pick("Dues Khata • Net Balance", "ڈیوز کھاتہ (خالص بیلنس)", "ड्यूज़ खाता • शुद्ध बैलेंस"),
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.85f),
                         fontWeight = FontWeight.Medium
@@ -805,7 +816,7 @@ private fun DuesHeroCard(
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = if (lang == AppLanguage.URDU) "الگ کھاتہ" else "Separate Khata",
+                            text = lang.pick("Separate Khata", "الگ کھاتہ", "अलग खाता"),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold
@@ -825,7 +836,7 @@ private fun DuesHeroCard(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "لینا ہے (Receivable)" else "You'll Get",
+                            text = lang.pick("You'll Get", "لینا ہے (Receivable)", "लेना है"),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF99F6E4)
                         )
@@ -846,7 +857,7 @@ private fun DuesHeroCard(
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "دینا ہے (Payable)" else "You'll Give",
+                            text = lang.pick("You'll Give", "دینا ہے (Payable)", "देना है"),
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFFECDD3)
                         )
@@ -862,11 +873,11 @@ private fun DuesHeroCard(
             }
 
             Text(
-                text = if (lang == AppLanguage.URDU) {
-                    "${summary.accountsCount} کھاتے • ${summary.transactionsCount} اینٹریاں • ${summary.settledCount} برابر"
-                } else {
-                    "${summary.accountsCount} Accounts • ${summary.transactionsCount} Entries • ${summary.settledCount} Settled"
-                },
+                text = lang.pick(
+                    en = "${summary.accountsCount} Accounts • ${summary.transactionsCount} Entries • ${summary.settledCount} Settled",
+                    ur = "${summary.accountsCount} کھاتے • ${summary.transactionsCount} اینٹریاں • ${summary.settledCount} برابر",
+                    hi = "${summary.accountsCount} खाते • ${summary.transactionsCount} एंट्रियाँ • ${summary.settledCount} बराबर"
+                ),
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.88f)
             )
@@ -944,8 +955,11 @@ private fun DueAccountCard(
                         if (account.phone.isNotBlank()) add(account.phone)
                         if (account.note.isNotBlank()) add(account.note)
                         add(
-                            if (lang == AppLanguage.URDU) "${summary.transactions.size} اینٹریاں"
-                            else "${summary.transactions.size} entries"
+                            lang.pick(
+                                en = "${summary.transactions.size} entries",
+                                ur = "${summary.transactions.size} اینٹریاں",
+                                hi = "${summary.transactions.size} एंट्रियाँ"
+                            )
                         )
                     }.joinToString(" • ")
                     Text(
@@ -988,9 +1002,9 @@ private fun DueAccountCard(
                     ) {
                         Text(
                             text = when {
-                                isToGet -> if (lang == AppLanguage.URDU) "لینا ہے" else "You'll Get"
-                                isToGive -> if (lang == AppLanguage.URDU) "دینا ہے" else "You'll Give"
-                                else -> if (lang == AppLanguage.URDU) "برابر" else "Settled"
+                                isToGet -> lang.pick("You'll Get", "لینا ہے", "लेना है")
+                                isToGive -> lang.pick("You'll Give", "دینا ہے", "देना है")
+                                else -> lang.pick("Settled", "برابر", "बराबर")
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = statusFg,
@@ -1025,7 +1039,7 @@ private fun DueAccountCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (lang == AppLanguage.URDU) "دیا (+)" else "Gave (+)",
+                        text = lang.pick("Gave (+)", "دیا (+)", "दिया (+)"),
                         color = if (isDark) InBadgeFgDark else InBadgeFgLight,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -1046,7 +1060,7 @@ private fun DueAccountCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
-                        text = if (lang == AppLanguage.URDU) "لیا (-)" else "Got (-)",
+                        text = lang.pick("Got (-)", "لیا (-)", "लिया (-)"),
                         color = if (isDark) OutBadgeFgDark else OutBadgeFgLight,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
@@ -1145,7 +1159,7 @@ private fun DueAccountDetailSheet(
                 ) {
                     Column {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "کل دیا" else "Total Gave",
+                            text = lang.pick("Total Gave", "کل دیا", "कुल दिया"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1158,7 +1172,7 @@ private fun DueAccountDetailSheet(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "کل لیا" else "Total Got",
+                            text = lang.pick("Total Got", "کل لیا", "कुल लिया"),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1172,9 +1186,9 @@ private fun DueAccountDetailSheet(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = when {
-                                summary.netBalance > 0L -> if (lang == AppLanguage.URDU) "لینا ہے" else "You'll Get"
-                                summary.netBalance < 0L -> if (lang == AppLanguage.URDU) "دینا ہے" else "You'll Give"
-                                else -> if (lang == AppLanguage.URDU) "برابر" else "Settled"
+                                summary.netBalance > 0L -> lang.pick("You'll Get", "لینا ہے", "लेना है")
+                                summary.netBalance < 0L -> lang.pick("You'll Give", "دینا ہے", "देना है")
+                                else -> lang.pick("Settled", "برابر", "बराबर")
                             },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1207,7 +1221,7 @@ private fun DueAccountDetailSheet(
                 ) {
                     Icon(Icons.Rounded.ArrowUpward, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (lang == AppLanguage.URDU) "دیا (لینا ہے)" else "You Gave", fontWeight = FontWeight.Bold)
+                    Text(lang.pick("You Gave", "دیا (لینا ہے)", "दिया (लेना है)"), fontWeight = FontWeight.Bold)
                 }
 
                 Button(
@@ -1220,7 +1234,7 @@ private fun DueAccountDetailSheet(
                 ) {
                     Icon(Icons.Rounded.ArrowDownward, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (lang == AppLanguage.URDU) "لیا (دینا ہے)" else "You Got", fontWeight = FontWeight.Bold)
+                    Text(lang.pick("You Got", "لیا (دینا ہے)", "लिया (देना है)"), fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -1233,11 +1247,11 @@ private fun DueAccountDetailSheet(
                     Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "حساب برابر کریں (${formatNeondraAmount(abs(summary.netBalance))})"
-                        } else {
-                            "Settle Balance (${formatNeondraAmount(abs(summary.netBalance))})"
-                        },
+                        text = lang.pick(
+                            en = "Settle Balance (${formatNeondraAmount(abs(summary.netBalance))})",
+                            ur = "حساب برابر کریں (${formatNeondraAmount(abs(summary.netBalance))})",
+                            hi = "हिसाब बराबर करें (${formatNeondraAmount(abs(summary.netBalance))})"
+                        ),
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -1247,7 +1261,11 @@ private fun DueAccountDetailSheet(
 
             if (summary.transactions.isEmpty()) {
                 Text(
-                    text = if (lang == AppLanguage.URDU) "ابھی کوئی لین دین درج نہیں ہے" else "No transactions recorded yet.",
+                    text = lang.pick(
+                        en = "No transactions recorded yet.",
+                        ur = "ابھی کوئی لین دین درج نہیں ہے",
+                        hi = "अभी कोई लेन-देन दर्ज नहीं है।"
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier
@@ -1284,9 +1302,9 @@ private fun DueAccountDetailSheet(
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = if (isGave) {
-                                            if (lang == AppLanguage.URDU) "آپ نے دیے" else "You Gave"
+                                            lang.pick("You Gave", "آپ نے دیے", "आपने दिए")
                                         } else {
-                                            if (lang == AppLanguage.URDU) "آپ نے لیے" else "You Got"
+                                            lang.pick("You Got", "آپ نے لیے", "आपने लिए")
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = txColor,
@@ -1326,7 +1344,7 @@ private fun DueAccountDetailSheet(
                                                     modifier = Modifier.size(14.dp)
                                                 )
                                                 Text(
-                                                    text = if (lang == AppLanguage.URDU) "رسید دیکھیں" else "View Receipt",
+                                                    text = lang.pick("View Receipt", "رسید دیکھیں", "रसीद देखें"),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MaterialTheme.colorScheme.primary
@@ -1423,7 +1441,11 @@ private fun DueAccountEditorDialog(
         if (contact == null || (contact.first.isBlank() && contact.second.isBlank())) {
             Toast.makeText(
                 context,
-                if (lang == AppLanguage.URDU) "منتخب کنٹیکٹ میں نمبر نہیں ملا" else "No phone number found for selected contact",
+                lang.pick(
+                    en = "No phone number found for selected contact",
+                    ur = "منتخب کنٹیکٹ میں نمبر نہیں ملا",
+                    hi = "चुने गए संपर्क में फ़ोन नंबर नहीं मिला"
+                ),
                 Toast.LENGTH_SHORT
             ).show()
             return@rememberLauncherForActivityResult
@@ -1445,7 +1467,11 @@ private fun DueAccountEditorDialog(
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(
                 context,
-                if (lang == AppLanguage.URDU) "فون بک ایپ دستیاب نہیں ہے" else "Contacts app not available on this device",
+                lang.pick(
+                    en = "Contacts app not available on this device",
+                    ur = "فون بک ایپ دستیاب نہیں ہے",
+                    hi = "इस डिवाइस पर कॉन्टैक्ट्स ऐप उपलब्ध नहीं है"
+                ),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -1456,9 +1482,9 @@ private fun DueAccountEditorDialog(
         title = {
             Text(
                 text = if (initial == null) {
-                    if (lang == AppLanguage.URDU) "نیا ڈیوز کھاتہ" else "New Dues Account"
+                    lang.pick("New Dues Account", "نیا ڈیوز کھاتہ", "नया ड्यूज़ खाता")
                 } else {
-                    if (lang == AppLanguage.URDU) "کھاتہ ترمیم کریں" else "Edit Account"
+                    lang.pick("Edit Account", "کھاتہ ترمیم کریں", "खाता संपादित करें")
                 },
                 fontWeight = FontWeight.Bold
             )
@@ -1471,7 +1497,7 @@ private fun DueAccountEditorDialog(
                         name = it
                         showError = false
                     },
-                    label = { Text(if (lang == AppLanguage.URDU) "نام *" else "Person / Shop Name *") },
+                    label = { Text(lang.pick("Person / Shop Name *", "نام *", "व्यक्ति / दुकान का नाम *")) },
                     trailingIcon = {
                         IconButton(onClick = launchVoiceName) {
                             Icon(Icons.Rounded.Mic, contentDescription = strings.voiceInputHint)
@@ -1486,7 +1512,7 @@ private fun DueAccountEditorDialog(
                 OutlinedTextField(
                     value = phone,
                     onValueChange = { phone = it },
-                    label = { Text(if (lang == AppLanguage.URDU) "فون نمبر (اختیاری)" else "Phone (Optional)") },
+                    label = { Text(lang.pick("Phone (Optional)", "فون نمبر (اختیاری)", "फ़ोन नंबर (वैकल्पिक)")) },
                     leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
                     trailingIcon = {
                         IconButton(
@@ -1495,7 +1521,7 @@ private fun DueAccountEditorDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Contacts,
-                                contentDescription = if (lang == AppLanguage.URDU) "فون بک سے کنٹیکٹ" else "Contact from Phonebook",
+                                contentDescription = lang.pick("Contact from Phonebook", "فون بک سے کنٹیکٹ", "फ़ोनबुक से संपर्क"),
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
@@ -1509,7 +1535,7 @@ private fun DueAccountEditorDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text(if (lang == AppLanguage.URDU) "ایڈریس (اختیاری)" else "Address (Optional)") },
+                    label = { Text(lang.pick("Address (Optional)", "ایڈریس (اختیاری)", "पता (वैकल्पिक)")) },
                     leadingIcon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
                     singleLine = true,
                     modifier = Modifier
@@ -1529,12 +1555,12 @@ private fun DueAccountEditorDialog(
                 },
                 modifier = Modifier.testTag("dues_save_account_button")
             ) {
-                Text(if (lang == AppLanguage.URDU) "محفوظ کریں" else "Save")
+                Text(lang.pick("Save", "محفوظ کریں", "सेव करें"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
             }
         }
     )
@@ -1584,7 +1610,7 @@ private fun DueTransactionEditorDialog(
             } else {
                 Toast.makeText(
                     context,
-                    if (lang == AppLanguage.URDU) "رسید محفوظ نہیں ہو سکی" else "Could not attach receipt photo",
+                    lang.pick("Could not attach receipt photo", "رسید محفوظ نہیں ہو سکی", "रसीद की फोटो नहीं जुड़ सकी"),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -1624,12 +1650,12 @@ private fun DueTransactionEditorDialog(
                         showDatePicker = false
                     }
                 ) {
-                    Text(if (lang == AppLanguage.URDU) "منتخب کریں" else "OK")
+                    Text(lang.pick("OK", "منتخب کریں", "ठीक है"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                    Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
                 }
             }
         ) {
@@ -1643,9 +1669,9 @@ private fun DueTransactionEditorDialog(
             Column {
                 Text(
                     text = if (initial == null) {
-                        if (lang == AppLanguage.URDU) "نئی لین دین" else "New Dues Entry"
+                        lang.pick("New Dues Entry", "نئی لین دین", "नई ड्यूज़ एंट्री")
                     } else {
-                        if (lang == AppLanguage.URDU) "اینٹری ترمیم کریں" else "Edit Entry"
+                        lang.pick("Edit Entry", "اینٹری ترمیم کریں", "एंट्री संपादित करें")
                     },
                     fontWeight = FontWeight.Bold
                 )
@@ -1668,7 +1694,7 @@ private fun DueTransactionEditorDialog(
                         selected = type == DueTransactionType.YOU_GAVE,
                         onClick = { type = DueTransactionType.YOU_GAVE },
                         label = {
-                            Text(if (lang == AppLanguage.URDU) "دیا (+)" else "You Gave (+)")
+                            Text(lang.pick("You Gave (+)", "دیا (+)", "दिया (+)"))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1676,7 +1702,7 @@ private fun DueTransactionEditorDialog(
                         selected = type == DueTransactionType.YOU_GOT,
                         onClick = { type = DueTransactionType.YOU_GOT },
                         label = {
-                            Text(if (lang == AppLanguage.URDU) "لیا (-)" else "You Got (-)")
+                            Text(lang.pick("You Got (-)", "لیا (-)", "लिया (-)"))
                         },
                         modifier = Modifier.weight(1f)
                     )
@@ -1688,7 +1714,7 @@ private fun DueTransactionEditorDialog(
                         amountText = raw.filter(Char::isDigit)
                         showAmountError = false
                     },
-                    label = { Text(if (lang == AppLanguage.URDU) "رقم *" else "Amount *") },
+                    label = { Text(lang.pick("Amount *", "رقم *", "राशि *")) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = showAmountError,
                     singleLine = true,
@@ -1700,7 +1726,7 @@ private fun DueTransactionEditorDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text(if (lang == AppLanguage.URDU) "تفصیل / نوٹ" else "Details / Note") },
+                    label = { Text(lang.pick("Details / Note", "تفصیل / نوٹ", "विवरण / नोट")) },
                     trailingIcon = {
                         IconButton(onClick = launchVoiceNote) {
                             Icon(Icons.Rounded.Mic, contentDescription = strings.voiceInputHint)
@@ -1741,14 +1767,18 @@ private fun DueTransactionEditorDialog(
                         ) {
                             Image(
                                 bitmap = receiptBitmap,
-                                contentDescription = if (lang == AppLanguage.URDU) "منسلک رسید" else "Attached Receipt",
+                                contentDescription = lang.pick("Attached Receipt", "منسلک رسید", "संलग्न रसीद"),
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(44.dp)
                                     .clip(RoundedCornerShape(8.dp))
                             )
                             Text(
-                                text = if (lang == AppLanguage.URDU) "رسید منسلک ہے (دیکھنے کے لیے ٹیپ کریں)" else "Receipt attached (Tap to view)",
+                                text = lang.pick(
+                                    en = "Receipt attached (Tap to view)",
+                                    ur = "رسید منسلک ہے (دیکھنے کے لیے ٹیپ کریں)",
+                                    hi = "रसीद संलग्न है (देखने के लिए टैप करें)"
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.weight(1f)
@@ -1759,7 +1789,7 @@ private fun DueTransactionEditorDialog(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Close,
-                                    contentDescription = if (lang == AppLanguage.URDU) "رسید ہٹائیں" else "Remove Receipt"
+                                    contentDescription = lang.pick("Remove Receipt", "رسید ہٹائیں", "रसीद हटाएँ")
                                 )
                             }
                         }
@@ -1778,7 +1808,13 @@ private fun DueTransactionEditorDialog(
                     ) {
                         Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(if (lang == AppLanguage.URDU) "رسید کی تصویر منسلک کریں (اختیاری)" else "Attach Receipt Photo (Optional)")
+                        Text(
+                            lang.pick(
+                                en = "Attach Receipt Photo (Optional)",
+                                ur = "رسید کی تصویر منسلک کریں (اختیاری)",
+                                hi = "रसीद की फ़ोटो जोड़ें (वैकल्पिक)"
+                            )
+                        )
                     }
                 }
 
@@ -1829,7 +1865,7 @@ private fun DueTransactionEditorDialog(
                             }
                         }
                     ) {
-                        Text(if (lang == AppLanguage.URDU) "محفوظ + اگلی" else "Save & Next")
+                        Text(lang.pick("Save & Next", "محفوظ + اگلی", "सेव + अगली"))
                     }
                 }
                 TextButton(
@@ -1843,13 +1879,13 @@ private fun DueTransactionEditorDialog(
                     },
                     modifier = Modifier.testTag("dues_save_tx_button")
                 ) {
-                    Text(if (lang == AppLanguage.URDU) "محفوظ کریں" else "Save")
+                    Text(lang.pick("Save", "محفوظ کریں", "सेव करें"))
                 }
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
             }
         }
     )
@@ -1880,7 +1916,7 @@ private fun ReceiptPhotoViewerDialog(
                 if (fullBitmap != null) {
                     Image(
                         bitmap = fullBitmap,
-                        contentDescription = if (lang == AppLanguage.URDU) "رسید کی تصویر" else "Receipt Photo",
+                        contentDescription = lang.pick("Receipt Photo", "رسید کی تصویر", "रसीद की फ़ोटो"),
                         contentScale = ContentScale.Fit,
                         modifier = Modifier
                             .fillMaxSize()
@@ -1888,7 +1924,7 @@ private fun ReceiptPhotoViewerDialog(
                     )
                 } else {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "تصویر دستیاب نہیں ہے" else "Receipt image not found",
+                        text = lang.pick("Receipt image not found", "تصویر دستیاب نہیں ہے", "रसीद की फ़ोटो नहीं मिली"),
                         color = Color.White,
                         modifier = Modifier.align(Alignment.Center)
                     )
@@ -1901,7 +1937,7 @@ private fun ReceiptPhotoViewerDialog(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = if (lang == AppLanguage.URDU) "بند کریں" else "Close",
+                        contentDescription = lang.pick("Close", "بند کریں", "बंद करें"),
                         tint = Color.White
                     )
                 }

@@ -18,16 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CalendarMonth
+import com.example.ui.icons.rounded.AccountBalanceWallet
+import com.example.ui.icons.rounded.ArrowDownward
+import com.example.ui.icons.rounded.ArrowUpward
+import com.example.ui.icons.rounded.Badge
+import com.example.ui.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
+import com.example.ui.icons.rounded.Description
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
+import com.example.ui.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,9 +59,13 @@ import com.example.data.ActivityDirection
 import com.example.data.DropdownCatalog
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
+import com.example.ui.theme.localizedDirectionLabel
+import com.example.ui.theme.localizedEventTypeLabel
 
 private val QUICK_NEONDRA_EVENT_TYPES = listOf("شادی", "نکاح", "عقیقہ", "سالگرہ")
 
@@ -133,6 +137,7 @@ fun QuickNeondraContent(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     var name by remember(prefilledFamily) { mutableStateOf(prefilledFamily?.name.orEmpty()) }
     var fatherName by remember(prefilledFamily) { mutableStateOf(prefilledFamily?.fatherName.orEmpty()) }
@@ -148,13 +153,13 @@ fun QuickNeondraContent(
     var direction by remember { mutableStateOf(ActivityDirection.OUT) }
     var validationError by remember { mutableStateOf<String?>(null) }
 
-    val nameOptions = remember(catalog.families, catalog.names) {
+    val nameOptions = remember(catalog.families, catalog.names, strings.fatherPrefix) {
         val fromFamilies = catalog.families.map { fam ->
             DropdownOptionItem(
                 primaryValue = fam.name,
                 subtitle = buildList {
                     if (fam.familyId.isNotBlank()) add("FN ${fam.familyId}")
-                    if (fam.fatherName.isNotBlank()) add("ولد: ${fam.fatherName}")
+                    if (fam.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${fam.fatherName}")
                     if (fam.address.isNotBlank()) add(fam.address)
                 }.joinToString(" • "),
                 payloadTag = fam.id
@@ -208,20 +213,28 @@ fun QuickNeondraContent(
                 )
                 Column {
                     Text(
-                        text = "نیوندرا Entry",
+                        text = lang.pick("Neondra Entry", "نیوندرا اینٹری", "न्योंदरा एंट्री"),
                         style = MaterialTheme.typography.titleLarge,
-                        fontFamily = NotoArabicFamily,
+                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Matching Name, Father's Name & Address automatically links to that family.",
+                        text = lang.pick(
+                            "Matching Name, Father's Name & Address automatically links to that family.",
+                            "نام، ولدیت اور پتہ ملنے پر خودکار طریقے سے اسی خاندان سے جڑ جائے گا۔",
+                            "नाम, पिता का नाम और पता मिलने पर यह अपने-आप उस परिवार से जुड़ जाएगा।"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             val launchVoiceQuickFill = rememberVoiceInputLauncher(
-                prompt = "Speak name and amount (e.g. Ali Ahmad 5000)",
+                prompt = lang.pick(
+                    "Speak name and amount (e.g. Ali Ahmad 5000)",
+                    "نام اور رقم بولیں (مثلاً علی احمد 5000)",
+                    "नाम और राशि बोलें (जैसे अली अहमद 5000)"
+                ),
                 onResult = { spoken ->
                     val parsed = parseVoiceQuickEntry(spoken)
                     if (parsed.namePart.isNotBlank()) {
@@ -247,7 +260,7 @@ fun QuickNeondraContent(
                 onClick = onDismiss,
                 modifier = Modifier.testTag("close_quick_neondra_button")
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Close نیوندرا")
+                Icon(Icons.Rounded.Close, contentDescription = strings.closeLabel)
             }
         }
 
@@ -269,7 +282,7 @@ fun QuickNeondraContent(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "Event Date: ${formatDisplayDate(prefilledEventDateMillis)}",
+                        text = "${lang.pick("Event Date", "تقریب کی تاریخ", "इवेंट की तारीख")}: ${formatDisplayDate(prefilledEventDateMillis)}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onTertiaryContainer
@@ -306,9 +319,9 @@ fun QuickNeondraContent(
                 )
                 Text(
                     text = if (matchedFamily != null) {
-                        "FN: ${matchedFamily.familyId} • Matched Existing Family"
+                        "FN: ${matchedFamily.familyId} • ${lang.pick("Matched Existing Family", "موجودہ خاندان سے منسلک", "मौजूदा परिवार से जुड़ा")}"
                     } else {
-                        "FN: ${catalog.nextSuggestedFamilyId} • Auto-assigned on save"
+                        "FN: ${catalog.nextSuggestedFamilyId} • ${lang.pick("Auto-assigned on save", "محفوظ کرتے وقت خودکار نمبر ملے گا", "सेव करने पर ऑटो-असाइन होगा")}"
                     },
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
@@ -327,8 +340,8 @@ fun QuickNeondraContent(
                 name = it.take(100)
                 if (validationError != null) validationError = null
             },
-            label = "Name *",
-            placeholder = "e.g. Rajab Ali",
+            label = lang.pick("Name *", "نام *", "नाम *"),
+            placeholder = lang.pick("e.g. Rajab Ali", "مثلاً رجب علی", "जैसे रजब अली"),
             options = nameOptions,
             onOptionSelected = { opt ->
                 name = opt.primaryValue
@@ -351,8 +364,8 @@ fun QuickNeondraContent(
                 fatherName = it.take(100)
                 if (validationError != null) validationError = null
             },
-            label = "Father's Name *",
-            placeholder = "e.g. Muhammad Ramzan",
+            label = lang.pick("Father's Name *", "والد کا نام *", "पिता का नाम *"),
+            placeholder = lang.pick("e.g. Muhammad Ramzan", "مثلاً محمد رمضان", "जैसे मुहम्मद रमज़ान"),
             options = fatherOptions,
             onOptionSelected = { opt ->
                 fatherName = opt.primaryValue
@@ -367,8 +380,8 @@ fun QuickNeondraContent(
                 address = it.take(200)
                 if (validationError != null) validationError = null
             },
-            label = "Address *",
-            placeholder = "e.g. Kot Ramzan",
+            label = lang.pick("Address *", "پتہ *", "पता *"),
+            placeholder = lang.pick("e.g. Kot Ramzan", "مثلاً کوٹ رمضان", "जैसे कोट रमज़ान"),
             options = addressOptions,
             onOptionSelected = { opt ->
                 address = opt.primaryValue
@@ -380,7 +393,7 @@ fun QuickNeondraContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Event Type *",
+                text = lang.pick("Event Type *", "تقریب کی قسم *", "इवेंट का प्रकार *"),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -406,8 +419,8 @@ fun QuickNeondraContent(
                         },
                         label = {
                             Text(
-                                text = typeName,
-                                fontFamily = NotoArabicFamily,
+                                text = localizedEventTypeLabel(typeName, lang),
+                                fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             )
                         },
@@ -434,8 +447,8 @@ fun QuickNeondraContent(
                 eventDetail = it.take(200)
                 if (validationError != null) validationError = null
             },
-            label = { Text("Event Name") },
-            placeholder = { Text("e.g. Ali Raza Wedding") },
+            label = { Text(lang.pick("Event Name", "تقریب کا نام", "इवेंट का नाम")) },
+            placeholder = { Text(lang.pick("e.g. Ali Raza Wedding", "مثلاً علی رضا شادی", "जैसे अली रज़ा शादी")) },
             leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
             trailingIcon = {
                 IconButton(onClick = launchVoiceEventDetail) {
@@ -456,7 +469,11 @@ fun QuickNeondraContent(
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "Transaction Type (In / Out) *",
+                text = lang.pick(
+                    "Transaction Type (In / Out) *",
+                    "لین دین کی قسم (آمدن / خرچ) *",
+                    "लेन-देन का प्रकार (आवक / जावक) *"
+                ),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold
             )
@@ -506,7 +523,7 @@ fun QuickNeondraContent(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = dir.displayLabel,
+                                text = localizedDirectionLabel(dir, lang),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                 color = if (selected) {
@@ -529,12 +546,12 @@ fun QuickNeondraContent(
             },
             label = {
                 Text(
-                    text = "نیوندرا *",
-                    fontFamily = NotoArabicFamily,
+                    text = "${strings.neondraLabel} *",
+                    fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                     fontWeight = FontWeight.SemiBold
                 )
             },
-            placeholder = { Text("e.g. 5000") },
+            placeholder = { Text(lang.pick("e.g. 5000", "مثلاً 5000", "जैसे 5000")) },
             leadingIcon = { Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             singleLine = true,
@@ -569,10 +586,14 @@ fun QuickNeondraContent(
             val amount = amountText.toLongOrNull() ?: 0L
 
             when {
-                cleanName.isEmpty() -> validationError = "Please enter Name."
-                cleanFather.isEmpty() -> validationError = "Please enter Father's Name."
-                cleanAddress.isEmpty() -> validationError = "Please enter Address."
-                amount <= 0L -> validationError = "Please enter a valid نیوندرا amount."
+                cleanName.isEmpty() -> validationError = lang.pick("Please enter Name.", "براہ کرم نام درج کریں۔", "कृपया नाम दर्ज करें।")
+                cleanFather.isEmpty() -> validationError = lang.pick("Please enter Father's Name.", "براہ کرم والد کا نام درج کریں۔", "कृपया पिता का नाम दर्ज करें।")
+                cleanAddress.isEmpty() -> validationError = lang.pick("Please enter Address.", "براہ کرم پتہ درج کریں۔", "कृपया पता दर्ज करें।")
+                amount <= 0L -> validationError = lang.pick(
+                    "Please enter a valid Neondra amount.",
+                    "براہ کرم درست نیوندرا رقم درج کریں۔",
+                    "कृपया सही न्योंदरा राशि दर्ज करें।"
+                )
                 else -> {
                     validationError = null
                     onSaveNeondra(
@@ -612,9 +633,9 @@ fun QuickNeondraContent(
                 )
             } else {
                 Text(
-                    text = "Save نیوندرا",
+                    text = lang.pick("Save Neondra", "نیوندرا محفوظ کریں", "न्योंदरा सेव करें"),
                     style = MaterialTheme.typography.titleMedium,
-                    fontFamily = NotoArabicFamily,
+                    fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                     fontWeight = FontWeight.Bold
                 )
             }

@@ -18,11 +18,11 @@ enum class TrashedItemType(val wireValue: String, val displayLabel: String) {
     DUE_TRANSACTION("DUE_TRANSACTION", "Dues Entry");
 
     fun localizedLabel(language: AppLanguage): String = when (this) {
-        ACTIVITY -> if (language == AppLanguage.URDU) "اینٹری" else "Entry"
-        FAMILY -> if (language == AppLanguage.URDU) "فیملی" else "Family"
-        EVENT_GROUP -> if (language == AppLanguage.URDU) "ایونٹ" else "Event"
-        DUE_ACCOUNT -> if (language == AppLanguage.URDU) "ڈیوز کھاتہ" else "Dues Khata"
-        DUE_TRANSACTION -> if (language == AppLanguage.URDU) "ڈیوز اینٹری" else "Dues Entry"
+        ACTIVITY -> language.pick("Entry", "اینٹری", "एंट्री")
+        FAMILY -> language.pick("Family", "فیملی", "परिवार")
+        EVENT_GROUP -> language.pick("Event", "ایونٹ", "इवेंट")
+        DUE_ACCOUNT -> language.pick("Dues Khata", "ڈیوز کھاتہ", "बकाया खाता")
+        DUE_TRANSACTION -> language.pick("Dues Entry", "ڈیوز اینٹری", "बकाया एंट्री")
     }
 
     companion object {

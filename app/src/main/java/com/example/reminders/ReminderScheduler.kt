@@ -53,13 +53,21 @@ object ReminderScheduler {
     }
 
     private fun buildReminderIntent(context: Context, record: ActivityRecord): Intent {
+        val lang = com.example.ui.theme.AppLanguagePreferences.getLanguage(context)
+        val strings = com.example.ui.theme.stringsForLanguage(lang)
         val formattedTotal = NumberFormat.getNumberInstance(Locale.US).format(record.totalAmount)
-        val title = "${record.eventType}: ${record.name}" +
+        val eventLabel = com.example.ui.theme.localizedEventTypeLabel(record.eventType, lang)
+        val dirLabel = com.example.ui.theme.localizedDirectionLabel(record.parsedDirection, lang, short = true)
+        val title = "$eventLabel: ${record.name}" +
             if (record.familyId.isNotBlank()) " (FN ${record.familyId})" else ""
         val details = buildList {
-            if (record.eventDetail.isNotBlank()) add("Event Name: ${record.eventDetail}")
-            if (record.address.isNotBlank()) add("Address: ${record.address}")
-            add("${record.parsedDirection.shortLabel} • Amount: $formattedTotal")
+            if (record.eventDetail.isNotBlank()) {
+                add("${lang.pick("Event Name", "تقریب کا نام", "इवेंट का नाम")}: ${record.eventDetail}")
+            }
+            if (record.address.isNotBlank()) {
+                add("${lang.pick("Address", "پتہ", "पता")}: ${record.address}")
+            }
+            add("$dirLabel • ${strings.amountLabel}: $formattedTotal")
             if (record.homeItems.isNotBlank()) add(record.homeItems)
         }.joinToString("\n")
 
@@ -72,18 +80,27 @@ object ReminderScheduler {
 }
 
 object CalendarIntentHelper {
-    fun buildInsertCalendarIntent(record: ActivityRecord): Intent {
+    fun buildInsertCalendarIntent(
+        record: ActivityRecord,
+        language: com.example.ui.theme.AppLanguage = com.example.ui.theme.AppLanguage.ENGLISH
+    ): Intent {
+        val strings = com.example.ui.theme.stringsForLanguage(language)
         val formattedTotal = NumberFormat.getNumberInstance(Locale.US).format(record.totalAmount)
-        val title = "${record.eventType} - ${record.name}" +
+        val eventLabel = com.example.ui.theme.localizedEventTypeLabel(record.eventType, language)
+        val title = "$eventLabel - ${record.name}" +
             if (record.familyId.isNotBlank()) " (FN ${record.familyId})" else ""
         val description = buildString {
             if (record.familyId.isNotBlank()) appendLine("FN: ${record.familyId}")
-            if (record.fatherName.isNotBlank()) appendLine("ولد: ${record.fatherName}")
-            if (record.address.isNotBlank()) appendLine("Address: ${record.address}")
-            if (record.eventDetail.isNotBlank()) appendLine("Event Name: ${record.eventDetail}")
-            appendLine("Type: ${record.parsedDirection.displayLabel}")
-            if (record.homeItems.isNotBlank()) appendLine("تحائف: ${record.homeItems}")
-            appendLine("Amount: $formattedTotal")
+            if (record.fatherName.isNotBlank()) appendLine("${strings.fatherPrefix} ${record.fatherName}")
+            if (record.address.isNotBlank()) {
+                appendLine("${language.pick("Address", "پتہ", "पता")}: ${record.address}")
+            }
+            if (record.eventDetail.isNotBlank()) {
+                appendLine("${language.pick("Event Name", "تقریب کا نام", "इवेंट का नाम")}: ${record.eventDetail}")
+            }
+            appendLine("${language.pick("Type", "قسم", "प्रकार")}: ${com.example.ui.theme.localizedDirectionLabel(record.parsedDirection, language)}")
+            if (record.homeItems.isNotBlank()) appendLine("${strings.giftsLabel}: ${record.homeItems}")
+            appendLine("${strings.amountLabel}: $formattedTotal")
         }.trim()
 
         val beginMillis = record.eventDateMillis

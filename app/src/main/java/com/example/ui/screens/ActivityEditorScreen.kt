@@ -31,17 +31,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Badge
-import androidx.compose.material.icons.rounded.CalendarMonth
+import com.example.ui.icons.rounded.Badge
+import com.example.ui.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
-import androidx.compose.material.icons.rounded.NotificationsActive
+import com.example.ui.icons.rounded.Mic
+import com.example.ui.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PersonAdd
-import androidx.compose.material.icons.rounded.Schedule
+import com.example.ui.icons.rounded.PersonAdd
+import com.example.ui.icons.rounded.Schedule
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -104,9 +104,13 @@ import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
 import com.example.ui.components.parseVoiceQuickEntry
 import com.example.ui.components.rememberVoiceInputLauncher
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
+import com.example.ui.theme.localizedDirectionLabel
+import com.example.ui.theme.localizedEventTypeLabel
 import java.util.Calendar
 
 private val SUIT_COUNT_OPTIONS = (1..20).toList()
@@ -183,6 +187,56 @@ private val URDU_NUMBER_WORDS = mapOf(
 
 fun toUrduNumberWord(value: Int): String = URDU_NUMBER_WORDS[value] ?: value.toString()
 
+fun toLocalizedNumberWord(value: Int, language: AppLanguage): String = when (language) {
+    AppLanguage.ENGLISH -> value.toString()
+    AppLanguage.URDU -> toUrduNumberWord(value)
+    AppLanguage.HINDI -> value.toString()
+}
+
+fun localizedSuitType(raw: String, language: AppLanguage): String = when (raw) {
+    "زنانہ سوٹ" -> language.pick("Ladies Suit", "زنانہ سوٹ", "महिला सूट")
+    "مردانہ سوٹ" -> language.pick("Gents Suit", "مردانہ سوٹ", "पुरुष सूट")
+    "بچگانہ سوٹ" -> language.pick("Kids Suit", "بچگانہ سوٹ", "बच्चों का सूट")
+    else -> raw
+}
+
+fun localizedFruitName(raw: String, language: AppLanguage): String = when (raw) {
+    "آم" -> language.pick("Mango", "آم", "आम")
+    "سیب" -> language.pick("Apple", "سیب", "सेब")
+    "کیلا" -> language.pick("Banana", "کیلا", "केला")
+    "مالٹا" -> language.pick("Orange", "مالٹا", "माल्टा")
+    "کینو" -> language.pick("Kinnow", "کینو", "कीनो")
+    "موسمی" -> language.pick("Sweet Lime", "موسمی", "मौसमी")
+    "انگور" -> language.pick("Grapes", "انگور", "अंगूर")
+    "انار" -> language.pick("Pomegranate", "انار", "अनार")
+    "امرود" -> language.pick("Guava", "امرود", "अमरूद")
+    "آڑو" -> language.pick("Peach", "آڑو", "आड़ू")
+    "خوبانی" -> language.pick("Apricot", "خوبانی", "खुबानी")
+    "آلو بخارا" -> language.pick("Plum", "آلو بخارا", "आलूबुखारा")
+    "تربوز" -> language.pick("Watermelon", "تربوز", "तरबूज")
+    "خربوزہ" -> language.pick("Melon", "خربوزہ", "खरबूजा")
+    "سردا" -> language.pick("Sarda Melon", "سردا", "सरदा")
+    "گرما" -> language.pick("Garma Melon", "گرما", "गरमा")
+    "پپیتا" -> language.pick("Papaya", "پپیتا", "पपीता")
+    "انناس" -> language.pick("Pineapple", "انناس", "अनानास")
+    "کھجور" -> language.pick("Dates", "کھجور", "खजूर")
+    "چیکو" -> language.pick("Chikoo", "چیکو", "चीकू")
+    "لیچی" -> language.pick("Lychee", "لیچی", "लीची")
+    "اسٹرابیری" -> language.pick("Strawberry", "اسٹرابیری", "स्ट्रॉबेरी")
+    "ناشپاتی" -> language.pick("Pear", "ناشپاتی", "नाशपाती")
+    "فالسہ" -> language.pick("Falsa", "فالسہ", "फालसा")
+    "جامن" -> language.pick("Jamun", "جامن", "जामुन")
+    "لوکاٹ" -> language.pick("Loquat", "لوکاٹ", "लोकाट")
+    "انجیر" -> language.pick("Fig", "انجیر", "अंजीर")
+    "ناریل" -> language.pick("Coconut", "ناریل", "नारियल")
+    "چکوترہ" -> language.pick("Grapefruit", "چکوترہ", "चकोतरा")
+    "شریفہ" -> language.pick("Custard Apple", "شریفہ", "शरीफा")
+    "چیری" -> language.pick("Cherry", "چیری", "चेरी")
+    "پھل (مکس)" -> language.pick("Mixed Fruit", "پھل (مکس)", "मिक्स फल")
+    "مٹھائی" -> language.pick("Sweets", "مٹھائی", "मिठाई")
+    else -> raw
+}
+
 fun appendHomeGiftItem(existing: String, newItem: String): String {
     val cleanItem = newItem.trim()
     if (cleanItem.isEmpty()) return existing
@@ -190,14 +244,25 @@ fun appendHomeGiftItem(existing: String, newItem: String): String {
     return if (cleanExisting.isEmpty()) cleanItem else "$cleanExisting, $cleanItem"
 }
 
-fun formatSuitGiftItem(label: String, count: Int): String {
+fun formatSuitGiftItem(
+    label: String,
+    count: Int,
+    language: AppLanguage = AppLanguage.URDU
+): String {
     val safeCount = count.coerceAtLeast(1)
-    return "${toUrduNumberWord(safeCount)} $label"
+    val localizedLabel = localizedSuitType(label, language)
+    return "${toLocalizedNumberWord(safeCount, language)} $localizedLabel"
 }
 
-fun formatKgGiftItem(label: String, kg: Int): String {
+fun formatKgGiftItem(
+    label: String,
+    kg: Int,
+    language: AppLanguage = AppLanguage.URDU
+): String {
     val safeKg = kg.coerceAtLeast(1)
-    return "${toUrduNumberWord(safeKg)} کلوگرام $label"
+    val unit = language.pick("kg", "کلوگرام", "किलो")
+    val localizedLabel = localizedFruitName(label, language)
+    return "${toLocalizedNumberWord(safeKg, language)} $unit $localizedLabel"
 }
 
 private val REMINDER_OFFSETS = listOf(0L, 60L, 180L, 1440L, 2880L)
@@ -220,6 +285,7 @@ fun ActivityEditorScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     val isDark = LocalAppDarkTheme.current
     val isEditing = initialRecord != null && initialRecord.id.isNotBlank()
@@ -324,13 +390,13 @@ fun ActivityEditorScreen(
         )
     }
 
-    val nameOptions = remember(catalog.families, catalog.names) {
+    val nameOptions = remember(catalog.families, catalog.names, strings.fatherPrefix) {
         val fromFamilies = catalog.families.map { fam ->
             DropdownOptionItem(
                 primaryValue = fam.name,
                 subtitle = buildList {
                     if (fam.familyId.isNotBlank()) add("FN: ${fam.familyId}")
-                    if (fam.fatherName.isNotBlank()) add("ولد: ${fam.fatherName}")
+                    if (fam.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${fam.fatherName}")
                     if (fam.address.isNotBlank()) add(fam.address)
                 }.joinToString(" • "),
                 payloadTag = fam.id
@@ -342,13 +408,13 @@ fun ActivityEditorScreen(
         fromFamilies + extraNames
     }
 
-    val fnOptions = remember(catalog.families, catalog.familyIds) {
+    val fnOptions = remember(catalog.families, catalog.familyIds, strings.fatherPrefix) {
         val fromFamilies = catalog.families.map { fam ->
             DropdownOptionItem(
                 primaryValue = fam.familyId,
                 subtitle = buildList {
                     add(fam.name)
-                    if (fam.fatherName.isNotBlank()) add("ولد: ${fam.fatherName}")
+                    if (fam.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${fam.fatherName}")
                     if (fam.address.isNotBlank()) add(fam.address)
                 }.joinToString(" • "),
                 payloadTag = fam.id
@@ -364,18 +430,23 @@ fun ActivityEditorScreen(
         catalog.fatherNames.map { DropdownOptionItem(primaryValue = it) }
     }
 
-    val addressOptions = remember(catalog.addresses, catalog.families) {
+    val addressOptions = remember(catalog.addresses, catalog.families, strings.familiesLabel) {
         catalog.addresses.map { addr ->
             val count = catalog.families.count { it.address.equals(addr, ignoreCase = true) }
             DropdownOptionItem(
                 primaryValue = addr,
-                subtitle = if (count > 0) "$count families" else null
+                subtitle = if (count > 0) "$count ${strings.familiesLabel}" else null
             )
         }
     }
 
-    val eventOptions = remember(catalog.eventTypes) {
-        catalog.eventTypes.map { DropdownOptionItem(primaryValue = it) }
+    val eventOptions = remember(catalog.eventTypes, lang) {
+        catalog.eventTypes.map { rawType ->
+            DropdownOptionItem(
+                primaryValue = localizedEventTypeLabel(rawType, lang),
+                payloadTag = rawType
+            )
+        }
     }
 
     if (showDatePicker) {
@@ -399,11 +470,11 @@ fun ActivityEditorScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("Select")
+                    Text(lang.pick("Select", "منتخب کریں", "चुनें"))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDatePicker = false }) { Text("Cancel") }
+                TextButton(onClick = { showDatePicker = false }) { Text(strings.cancelLabel) }
             }
         ) {
             DatePicker(state = datePickerState)
@@ -416,7 +487,11 @@ fun ActivityEditorScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (isEditing) "Edit Ledger Entry" else "New Ledger Entry",
+                        text = if (isEditing) {
+                            lang.pick("Edit Ledger Entry", "اینٹری میں ترمیم", "एंट्री संपादित करें")
+                        } else {
+                            lang.pick("New Ledger Entry", "نئی اینٹری", "नई एंट्री")
+                        },
                         fontWeight = FontWeight.Bold
                     )
                 },
@@ -424,7 +499,7 @@ fun ActivityEditorScreen(
                     IconButton(onClick = onBack, modifier = Modifier.testTag("editor_back_button")) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = lang.pick("Back", "واپس", "वापस")
                         )
                     }
                 }
@@ -454,7 +529,11 @@ fun ActivityEditorScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Person & Family Details",
+                            text = lang.pick(
+                                "Person & Family Details",
+                                "فرد اور خاندان کی تفصیلات",
+                                "व्यक्ति और परिवार का विवरण"
+                            ),
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -469,7 +548,7 @@ fun ActivityEditorScreen(
                                 value = familyId,
                                 onValueChange = { familyId = it },
                                 label = "FN",
-                                placeholder = "e.g. ${catalog.nextSuggestedFamilyId}",
+                                placeholder = "${lang.pick("e.g.", "مثلاً", "जैसे")} ${catalog.nextSuggestedFamilyId}",
                                 options = fnOptions,
                                 onOptionSelected = { opt ->
                                     familyId = opt.primaryValue
@@ -491,7 +570,11 @@ fun ActivityEditorScreen(
 
                             AssistChip(
                                 onClick = { familyId = catalog.nextSuggestedFamilyId },
-                                label = { Text("Next FN: ${catalog.nextSuggestedFamilyId}") },
+                                label = {
+                                    Text(
+                                        "${lang.pick("Next FN", "اگلا FN", "अगला FN")}: ${catalog.nextSuggestedFamilyId}"
+                                    )
+                                },
                                 modifier = Modifier.padding(top = 8.dp)
                             )
                         }
@@ -502,8 +585,8 @@ fun ActivityEditorScreen(
                                 name = it
                                 selectedFamilyDocId = null
                             },
-                            label = "Name *",
-                            placeholder = "e.g. Rajab Ali",
+                            label = lang.pick("Name *", "نام *", "नाम *"),
+                            placeholder = lang.pick("e.g. Rajab Ali", "مثلاً رجب علی", "जैसे रजब अली"),
                             options = nameOptions,
                             onOptionSelected = { opt ->
                                 name = opt.primaryValue
@@ -527,8 +610,8 @@ fun ActivityEditorScreen(
                                 fatherName = it
                                 selectedFamilyDocId = null
                             },
-                            label = "Father's Name",
-                            placeholder = "e.g. Muhammad Ramzan",
+                            label = lang.pick("Father's Name", "والد کا نام", "पिता का नाम"),
+                            placeholder = lang.pick("e.g. Muhammad Ramzan", "مثلاً محمد رمضان", "जैसे मुहम्मद रमज़ान"),
                             options = fatherOptions,
                             onOptionSelected = { opt ->
                                 fatherName = opt.primaryValue
@@ -542,8 +625,8 @@ fun ActivityEditorScreen(
                                 address = it
                                 selectedFamilyDocId = null
                             },
-                            label = "Address",
-                            placeholder = "e.g. Kot Ramzan",
+                            label = lang.pick("Address", "پتہ", "पता"),
+                            placeholder = lang.pick("e.g. Kot Ramzan", "مثلاً کوٹ رمضان", "जैसे कोट रमज़ान"),
                             options = addressOptions,
                             onOptionSelected = { opt ->
                                 address = opt.primaryValue
@@ -584,9 +667,18 @@ fun ActivityEditorScreen(
                                     )
                                     Text(
                                         text = if (liveMatchedFamily != null) {
-                                            "Matched existing 3-field family • FN ${liveMatchedFamily.familyId}"
+                                            lang.pick(
+                                                "Matched existing family • FN ${liveMatchedFamily.familyId}",
+                                                "موجودہ خاندان سے منسلک • FN ${liveMatchedFamily.familyId}",
+                                                "मौजूदा परिवार से जुड़ा • FN ${liveMatchedFamily.familyId}"
+                                            )
                                         } else {
-                                            "New family (Name + Father + Address) • Will use unique FN ${familyId.trim().ifBlank { catalog.nextSuggestedFamilyId }}"
+                                            val suggested = familyId.trim().ifBlank { catalog.nextSuggestedFamilyId }
+                                            lang.pick(
+                                                "New family (Name + Father + Address) • Will use unique FN $suggested",
+                                                "نیا خاندان (نام + ولدیت + پتہ) • منفرد FN $suggested ملے گا",
+                                                "नया परिवार (नाम + पिता + पता) • यूनिक FN $suggested मिलेगा"
+                                            )
                                         },
                                         style = MaterialTheme.typography.labelMedium,
                                         fontWeight = FontWeight.SemiBold,
@@ -612,7 +704,7 @@ fun ActivityEditorScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "Event Type",
+                                text = lang.pick("Event Type", "تقریب کی قسم", "इवेंट का प्रकार"),
                                 style = MaterialTheme.typography.titleSmall,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
@@ -620,17 +712,23 @@ fun ActivityEditorScreen(
                             TextButton(onClick = { showQuickCategoryDialog = true }) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("New Event Type")
+                                Text(lang.pick("New Event Type", "نئی قسم", "नई श्रेणी"))
                             }
                         }
 
                         AutoCompleteDropdownField(
-                            value = eventType,
+                            value = localizedEventTypeLabel(eventType, lang),
                             onValueChange = { eventType = it },
-                            label = "Event Type *",
-                            placeholder = "e.g. شادی، نکاح، عقیقہ، سالگرہ",
+                            label = lang.pick("Event Type *", "تقریب کی قسم *", "इवेंट का प्रकार *"),
+                            placeholder = lang.pick(
+                                "e.g. Wedding, Nikah, Aqiqah, Birthday",
+                                "مثلاً شادی، نکاح، عقیقہ، سالگرہ",
+                                "जैसे शादी, निकाह, अक़ीक़ा, जन्मदिन"
+                            ),
                             options = eventOptions,
-                            onOptionSelected = { opt -> eventType = opt.primaryValue },
+                            onOptionSelected = { opt ->
+                                eventType = opt.payloadTag ?: opt.primaryValue
+                            },
                             leadingIcon = {
                                 val (rawCatColor, catIcon) = catalog.resolveCategoryVisual(eventType)
                                 Icon(catIcon, contentDescription = null, tint = adaptiveCategoryColor(rawCatColor, isDark))
@@ -658,7 +756,12 @@ fun ActivityEditorScreen(
                                             modifier = Modifier.size(16.dp)
                                         )
                                     },
-                                    label = { Text(ev, fontFamily = NotoArabicFamily) },
+                                    label = {
+                                        Text(
+                                            text = localizedEventTypeLabel(ev, lang),
+                                            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null
+                                        )
+                                    },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = catColor.copy(alpha = if (isDark) 0.24f else 0.16f),
                                         selectedLabelColor = catColor
@@ -674,8 +777,8 @@ fun ActivityEditorScreen(
                         OutlinedTextField(
                             value = eventDetail,
                             onValueChange = { eventDetail = it },
-                            label = { Text("Event Name") },
-                            placeholder = { Text("e.g. Ali Raza Wedding") },
+                            label = { Text(lang.pick("Event Name", "تقریب کا نام", "इवेंट का नाम")) },
+                            placeholder = { Text(lang.pick("e.g. Ali Raza Wedding", "مثلاً علی رضا شادی", "जैसे अली रज़ा शादी")) },
                             trailingIcon = {
                                 IconButton(onClick = launchVoiceEventName) {
                                     Icon(
@@ -703,7 +806,7 @@ fun ActivityEditorScreen(
                         ) {
                             Icon(Icons.Rounded.CalendarMonth, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Event Date: ${formatDisplayDate(eventDateMillis)}")
+                            Text("${lang.pick("Event Date", "تقریب کی تاریخ", "इवेंट की तारीख")}: ${formatDisplayDate(eventDateMillis)}")
                         }
 
                         val displaySavedMillis = remember(initialRecord) {
@@ -740,7 +843,11 @@ fun ActivityEditorScreen(
                         }
 
                         Text(
-                            text = "Transaction Direction (In / Out)",
+                            text = lang.pick(
+                                "Transaction Direction (In / Out)",
+                                "لین دین کی قسم (آمدن / خرچ)",
+                                "लेन-देन का प्रकार (आवक / जावक)"
+                            ),
                             style = MaterialTheme.typography.labelLarge
                         )
 
@@ -779,7 +886,7 @@ fun ActivityEditorScreen(
                                             Spacer(modifier = Modifier.width(6.dp))
                                         }
                                         Text(
-                                            text = dir.displayLabel,
+                                            text = localizedDirectionLabel(dir, lang),
                                             style = MaterialTheme.typography.labelLarge,
                                             color = if (selected) {
                                                 MaterialTheme.colorScheme.onPrimaryContainer
@@ -802,8 +909,18 @@ fun ActivityEditorScreen(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
+                        val urduFont = if (lang == AppLanguage.URDU) NotoArabicFamily else null
+                        val kgUnitSuffix = " ${lang.pick("kg", "کلوگرام", "किलो")}"
+                        val sweetsLabel = lang.pick("Sweets", "مٹھائی", "मिठाई")
+                        val suitDisplayLabels = remember(lang) {
+                            SUIT_TYPE_OPTIONS.map { localizedSuitType(it, lang) }
+                        }
+                        val fruitDisplayLabels = remember(lang) {
+                            FRUIT_GIFT_OPTIONS.map { localizedFruitName(it, lang) }
+                        }
+
                         Text(
-                            text = "تحائف & Amounts",
+                            text = "${strings.giftsLabel} & ${strings.amountLabel}",
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -812,8 +929,16 @@ fun ActivityEditorScreen(
                         OutlinedTextField(
                             value = homeItems,
                             onValueChange = { homeItems = it },
-                            label = { Text("تحائف") },
-                            placeholder = { Text("مثلاً دو زنانہ سوٹ, ایک بچگانہ سوٹ, تین کلوگرام آم, دو کلوگرام مٹھائی...") },
+                            label = { Text(strings.giftsLabel) },
+                            placeholder = {
+                                Text(
+                                    lang.pick(
+                                        "e.g. 2 Ladies Suit, 1 Kids Suit, 3 kg Mango, 2 kg Sweets...",
+                                        "مثلاً دو زنانہ سوٹ, ایک بچگانہ سوٹ, تین کلوگرام آم, دو کلوگرام مٹھائی...",
+                                        "जैसे 2 महिला सूट, 1 बच्चों का सूट, 3 किलो आम, 2 किलो मिठाई..."
+                                    )
+                                )
+                            },
                             leadingIcon = { Icon(Icons.Rounded.Home, contentDescription = null) },
                             minLines = 2,
                             maxLines = 5,
@@ -833,25 +958,34 @@ fun ActivityEditorScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "تحائف Categories",
+                                    text = lang.pick(
+                                        "Gift Categories",
+                                        "تحائف کی اقسام",
+                                        "तोहफ़ों की श्रेणियाँ"
+                                    ),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
 
-                                // سوٹ (زنانہ / مردانہ / بچگانہ) + گنتی + ایڈ بٹن ایک لائن میں
                                 GiftItemAndQuantityRow(
-                                    itemOptions = SUIT_TYPE_OPTIONS,
-                                    selectedItem = selectedSuitType,
+                                    itemKeys = SUIT_TYPE_OPTIONS,
+                                    itemDisplayLabels = suitDisplayLabels,
+                                    selectedItemKey = selectedSuitType,
                                     onItemSelected = { selectedSuitType = it },
                                     quantityOptions = SUIT_COUNT_OPTIONS,
                                     selectedQuantity = selectedSuitCount,
                                     unitSuffix = "",
+                                    language = lang,
                                     onQuantitySelected = { selectedSuitCount = it },
                                     onAddClick = {
                                         homeItems = appendHomeGiftItem(
                                             homeItems,
-                                            formatSuitGiftItem(selectedSuitType, selectedSuitCount)
+                                            formatSuitGiftItem(
+                                                localizedSuitType(selectedSuitType, lang),
+                                                selectedSuitCount,
+                                                lang
+                                            )
                                         )
                                     },
                                     itemWeight = 1.2f,
@@ -865,19 +999,24 @@ fun ActivityEditorScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
 
-                                // پھل (پھلوں کے نام) + کلوگرام + ایڈ بٹن ایک لائن میں
                                 GiftItemAndQuantityRow(
-                                    itemOptions = FRUIT_GIFT_OPTIONS,
-                                    selectedItem = selectedFruitType,
+                                    itemKeys = FRUIT_GIFT_OPTIONS,
+                                    itemDisplayLabels = fruitDisplayLabels,
+                                    selectedItemKey = selectedFruitType,
                                     onItemSelected = { selectedFruitType = it },
                                     quantityOptions = KG_COUNT_OPTIONS,
                                     selectedQuantity = selectedFruitsKg,
-                                    unitSuffix = " کلوگرام",
+                                    unitSuffix = kgUnitSuffix,
+                                    language = lang,
                                     onQuantitySelected = { selectedFruitsKg = it },
                                     onAddClick = {
                                         homeItems = appendHomeGiftItem(
                                             homeItems,
-                                            formatKgGiftItem(selectedFruitType, selectedFruitsKg)
+                                            formatKgGiftItem(
+                                                localizedFruitName(selectedFruitType, lang),
+                                                selectedFruitsKg,
+                                                lang
+                                            )
                                         )
                                     },
                                     itemWeight = 1.05f,
@@ -891,17 +1030,17 @@ fun ActivityEditorScreen(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                                 )
 
-                                // مٹھائی + کلوگرام + ایڈ بٹن ایک لائن میں
                                 GiftCategoryQuantityRow(
-                                    label = "مٹھائی",
+                                    label = sweetsLabel,
                                     options = KG_COUNT_OPTIONS,
                                     selectedValue = selectedSweetsKg,
-                                    unitSuffix = " کلوگرام",
+                                    unitSuffix = kgUnitSuffix,
+                                    language = lang,
                                     onValueSelected = { selectedSweetsKg = it },
                                     onAddClick = {
                                         homeItems = appendHomeGiftItem(
                                             homeItems,
-                                            formatKgGiftItem("مٹھائی", selectedSweetsKg)
+                                            formatKgGiftItem(sweetsLabel, selectedSweetsKg, lang)
                                         )
                                     },
                                     dropdownTag = "home_gift_sweets_dropdown",
@@ -910,7 +1049,6 @@ fun ActivityEditorScreen(
                             }
                         }
 
-                        // 3 Entries Above Neondra in one line: نقد (Cash), سلامی (Salami), ہار (Haar)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -923,8 +1061,8 @@ fun ActivityEditorScreen(
                                 },
                                 label = {
                                     Text(
-                                        text = "نقد",
-                                        fontFamily = NotoArabicFamily,
+                                        text = strings.cashLabel,
+                                        fontFamily = urduFont,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -946,8 +1084,8 @@ fun ActivityEditorScreen(
                                 },
                                 label = {
                                     Text(
-                                        text = "سلامی",
-                                        fontFamily = NotoArabicFamily,
+                                        text = strings.salamiLabel,
+                                        fontFamily = urduFont,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -969,8 +1107,8 @@ fun ActivityEditorScreen(
                                 },
                                 label = {
                                     Text(
-                                        text = "ہار",
-                                        fontFamily = NotoArabicFamily,
+                                        text = strings.haarLabel,
+                                        fontFamily = urduFont,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
@@ -993,12 +1131,12 @@ fun ActivityEditorScreen(
                             },
                             label = {
                                 Text(
-                                    text = "نیوندرا",
-                                    fontFamily = NotoArabicFamily,
+                                    text = strings.neondraLabel,
+                                    fontFamily = urduFont,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             },
-                            placeholder = { Text("e.g. 5000") },
+                            placeholder = { Text(lang.pick("e.g. 5000", "مثلاً 5000", "जैसे 5000")) },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
@@ -1025,7 +1163,7 @@ fun ActivityEditorScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "Total Amount",
+                                        text = strings.totalAmountLabel,
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -1067,12 +1205,16 @@ fun ActivityEditorScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "Add Reminder",
+                                        text = lang.pick("Add Reminder", "یاددہانی شامل کریں", "रिमाइंडर जोड़ें"),
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        text = "Schedule an alert notification before the event",
+                                        text = lang.pick(
+                                            "Schedule an alert notification before the event",
+                                            "تقریب سے پہلے الرٹ نوٹیفکیشن شیڈول کریں",
+                                            "इवेंट से पहले अलर्ट नोटिफ़िकेशन शेड्यूल करें"
+                                        ),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1109,7 +1251,7 @@ fun ActivityEditorScreen(
                                     FilterChip(
                                         selected = reminderMinutesBefore == offsetMin,
                                         onClick = { reminderMinutesBefore = offsetMin },
-                                        label = { Text(formatReminderOffsetLabel(offsetMin)) }
+                                        label = { Text(formatReminderOffsetLabel(offsetMin, lang)) }
                                     )
                                 }
                             }
@@ -1126,7 +1268,11 @@ fun ActivityEditorScreen(
                                 onCheckedChange = { alsoOpenDeviceCalendar = it }
                             )
                             Text(
-                                text = "Also add to Device / Google Calendar after saving",
+                                text = lang.pick(
+                                    "Also add to Device / Google Calendar after saving",
+                                    "محفوظ کرنے کے بعد ڈیوائس / گوگل کیلنڈر میں بھی شامل کریں",
+                                    "सेव करने के बाद डिवाइस / गूगल कैलेंडर में भी जोड़ें"
+                                ),
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -1152,11 +1298,15 @@ fun ActivityEditorScreen(
                     val trimmedName = name.trim()
                     val trimmedEvent = eventType.trim()
                     if (trimmedName.isEmpty()) {
-                        validationError = "Please enter a name."
+                        validationError = lang.pick("Please enter a name.", "براہ کرم نام درج کریں۔", "कृपया नाम दर्ज करें।")
                         return
                     }
                     if (trimmedEvent.isEmpty()) {
-                        validationError = "Please select an event type."
+                        validationError = lang.pick(
+                            "Please select an event type.",
+                            "براہ کرم تقریب کی قسم منتخب کریں۔",
+                            "कृपया इवेंट का प्रकार चुनें।"
+                        )
                         return
                     }
                     validationError = null
@@ -1196,7 +1346,7 @@ fun ActivityEditorScreen(
                     )
                     if (alsoOpenDeviceCalendar) {
                         runCatching {
-                            context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(recordToSave))
+                            context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(recordToSave, lang))
                         }
                     }
                     onSave(recordToSave, alsoOpenDeviceCalendar, keepOpenForNext)
@@ -1215,7 +1365,7 @@ fun ActivityEditorScreen(
                 }
 
                 val launchVoiceQuickFill = rememberVoiceInputLauncher(
-                    prompt = "Speak name and amount",
+                    prompt = lang.pick("Speak name and amount", "نام اور رقم بولیں", "नाम और राशि बोलें"),
                     onResult = { spoken ->
                         val parsed = parseVoiceQuickEntry(spoken)
                         if (parsed.namePart.isNotBlank()) name = parsed.namePart
@@ -1240,7 +1390,11 @@ fun ActivityEditorScreen(
                         )
                     } else {
                         Text(
-                            text = if (isEditing) "Save Changes" else "Save Entry",
+                            text = if (isEditing) {
+                                lang.pick("Save Changes", "تبدیلیاں محفوظ کریں", "बदलाव सेव करें")
+                            } else {
+                                lang.pick("Save Entry", "اینٹری محفوظ کریں", "एंट्री सेव करें")
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -1283,9 +1437,10 @@ fun ActivityEditorScreen(
 }
 
 @Composable
-private fun CompactUrduDropdownField(
+private fun CompactLocalizedDropdownField(
     selectedLabel: String,
     options: List<String>,
+    useUrduFont: Boolean,
     onSelected: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1318,7 +1473,7 @@ private fun CompactUrduDropdownField(
                 Text(
                     text = selectedLabel,
                     style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    fontFamily = NotoArabicFamily,
+                    fontFamily = if (useUrduFont) NotoArabicFamily else null,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -1347,7 +1502,7 @@ private fun CompactUrduDropdownField(
                         Text(
                             text = option,
                             style = MaterialTheme.typography.bodyMedium,
-                            fontFamily = NotoArabicFamily,
+                            fontFamily = if (useUrduFont) NotoArabicFamily else null,
                             fontWeight = if (option == selectedLabel) FontWeight.Bold else FontWeight.Normal
                         )
                     },
@@ -1363,12 +1518,14 @@ private fun CompactUrduDropdownField(
 
 @Composable
 private fun GiftItemAndQuantityRow(
-    itemOptions: List<String>,
-    selectedItem: String,
+    itemKeys: List<String>,
+    itemDisplayLabels: List<String>,
+    selectedItemKey: String,
     onItemSelected: (String) -> Unit,
     quantityOptions: List<Int>,
     selectedQuantity: Int,
     unitSuffix: String,
+    language: AppLanguage,
     onQuantitySelected: (Int) -> Unit,
     onAddClick: () -> Unit,
     itemWeight: Float,
@@ -1377,28 +1534,39 @@ private fun GiftItemAndQuantityRow(
     quantityDropdownTag: String,
     addButtonTag: String
 ) {
-    val quantityLabels = remember(quantityOptions, unitSuffix) {
-        quantityOptions.map { "${toUrduNumberWord(it)}$unitSuffix" }
+    val useUrduFont = language == AppLanguage.URDU
+    val selectedIndex = itemKeys.indexOf(selectedItemKey).coerceAtLeast(0)
+    val selectedItemDisplay = itemDisplayLabels.getOrElse(selectedIndex) { selectedItemKey }
+    val quantityLabels = remember(quantityOptions, unitSuffix, language) {
+        quantityOptions.map { "${toLocalizedNumberWord(it, language)}$unitSuffix" }
     }
-    val selectedQuantityLabel = "${toUrduNumberWord(selectedQuantity)}$unitSuffix"
+    val selectedQuantityLabel = "${toLocalizedNumberWord(selectedQuantity, language)}$unitSuffix"
+    val addLabel = language.pick("Add", "شامل", "जोड़ें")
 
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        CompactUrduDropdownField(
-            selectedLabel = selectedItem,
-            options = itemOptions,
-            onSelected = onItemSelected,
+        CompactLocalizedDropdownField(
+            selectedLabel = selectedItemDisplay,
+            options = itemDisplayLabels,
+            useUrduFont = useUrduFont,
+            onSelected = { chosenDisplay ->
+                val idx = itemDisplayLabels.indexOf(chosenDisplay)
+                if (idx in itemKeys.indices) {
+                    onItemSelected(itemKeys[idx])
+                }
+            },
             modifier = Modifier
                 .weight(itemWeight)
                 .testTag(itemDropdownTag)
         )
 
-        CompactUrduDropdownField(
+        CompactLocalizedDropdownField(
             selectedLabel = selectedQuantityLabel,
             options = quantityLabels,
+            useUrduFont = useUrduFont,
             onSelected = { chosenLabel ->
                 val index = quantityLabels.indexOf(chosenLabel)
                 if (index in quantityOptions.indices) {
@@ -1420,7 +1588,7 @@ private fun GiftItemAndQuantityRow(
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(2.dp))
-            Text("Add", maxLines = 1, softWrap = false)
+            Text(addLabel, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -1431,15 +1599,18 @@ private fun GiftCategoryQuantityRow(
     options: List<Int>,
     selectedValue: Int,
     unitSuffix: String,
+    language: AppLanguage,
     onValueSelected: (Int) -> Unit,
     onAddClick: () -> Unit,
     dropdownTag: String,
     addButtonTag: String
 ) {
-    val quantityLabels = remember(options, unitSuffix) {
-        options.map { "${toUrduNumberWord(it)}$unitSuffix" }
+    val useUrduFont = language == AppLanguage.URDU
+    val quantityLabels = remember(options, unitSuffix, language) {
+        options.map { "${toLocalizedNumberWord(it, language)}$unitSuffix" }
     }
-    val selectedLabel = "${toUrduNumberWord(selectedValue)}$unitSuffix"
+    val selectedLabel = "${toLocalizedNumberWord(selectedValue, language)}$unitSuffix"
+    val addLabel = language.pick("Add", "شامل", "जोड़ें")
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1449,15 +1620,16 @@ private fun GiftCategoryQuantityRow(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            fontFamily = NotoArabicFamily,
+            fontFamily = if (useUrduFont) NotoArabicFamily else null,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             modifier = Modifier.weight(0.9f)
         )
 
-        CompactUrduDropdownField(
+        CompactLocalizedDropdownField(
             selectedLabel = selectedLabel,
             options = quantityLabels,
+            useUrduFont = useUrduFont,
             onSelected = { chosenLabel ->
                 val index = quantityLabels.indexOf(chosenLabel)
                 if (index in options.indices) {
@@ -1479,7 +1651,7 @@ private fun GiftCategoryQuantityRow(
         ) {
             Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
             Spacer(modifier = Modifier.width(2.dp))
-            Text("Add", maxLines = 1, softWrap = false)
+            Text(addLabel, maxLines = 1, softWrap = false)
         }
     }
 }

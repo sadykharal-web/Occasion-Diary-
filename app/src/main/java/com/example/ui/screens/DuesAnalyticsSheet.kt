@@ -16,7 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BarChart
+import com.example.ui.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -141,23 +141,27 @@ private fun DuesAnalyticsSheetContent(
                 )
                 Column {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "ڈیوز کھاتہ چارٹس" else "Dues Khata Analytics",
+                        text = lang.pick(
+                            en = "Dues Khata Analytics",
+                            ur = "ڈیوز کھاتہ چارٹس",
+                            hi = "ड्यूज़ खाता चार्ट"
+                        ),
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "${overallSummary.accountsCount} کھاتے • ${overallSummary.transactionsCount} اینٹریاں"
-                        } else {
-                            "${overallSummary.accountsCount} Accounts • ${overallSummary.transactionsCount} Entries"
-                        },
+                        text = lang.pick(
+                            "${overallSummary.accountsCount} Accounts • ${overallSummary.transactionsCount} Entries",
+                            "${overallSummary.accountsCount} کھاتے • ${overallSummary.transactionsCount} اینٹریاں",
+                            "${overallSummary.accountsCount} खाते • ${overallSummary.transactionsCount} एंट्रियाँ"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
             IconButton(onClick = onDismiss) {
-                Icon(Icons.Rounded.Close, contentDescription = if (lang == AppLanguage.URDU) "بند کریں" else "Close analytics")
+                Icon(Icons.Rounded.Close, contentDescription = lang.pick("Close analytics", "بند کریں", "बंद करें"))
             }
         }
 
@@ -183,11 +187,11 @@ private fun DuesAnalyticsSheetContent(
                         modifier = Modifier.size(44.dp)
                     )
                     Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "چارٹس دیکھنے کے لیے کم از کم ایک لین دین درج کریں"
-                        } else {
-                            "Add at least one Dues entry to view charts"
-                        },
+                        text = lang.pick(
+                            "Add at least one Dues entry to view charts",
+                            "چارٹس دیکھنے کے لیے کم از کم ایک لین دین درج کریں",
+                            "चार्ट देखने के लिए कम से कम एक बकाया एंट्री जोड़ें"
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -199,19 +203,19 @@ private fun DuesAnalyticsSheetContent(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 DuesKpiTile(
-                    label = if (lang == AppLanguage.URDU) "لینا ہے" else "You'll Get",
+                    label = lang.pick("You'll Get", "لینا ہے", "लेना है"),
                     value = formatNeondraAmount(overallSummary.totalToGet),
                     color = getColor,
                     modifier = Modifier.weight(1f)
                 )
                 DuesKpiTile(
-                    label = if (lang == AppLanguage.URDU) "دینا ہے" else "You'll Give",
+                    label = lang.pick("You'll Give", "دینا ہے", "देना है"),
                     value = formatNeondraAmount(overallSummary.totalToGive),
                     color = giveColor,
                     modifier = Modifier.weight(1f)
                 )
                 DuesKpiTile(
-                    label = if (lang == AppLanguage.URDU) "خالص" else "Net",
+                    label = lang.pick("Net", "خالص", "शुद्ध"),
                     value = buildString {
                         if (overallSummary.netBalance > 0L) append("+")
                         else if (overallSummary.netBalance < 0L) append("-")
@@ -238,7 +242,7 @@ private fun DuesAnalyticsSheetContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "لینے اور دینے کا تناسب" else "Receivable vs Payable Split",
+                        text = lang.pick("Receivable vs Payable Split", "لینے اور دینے کا تناسب", "लेने और देने का अनुपात"),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
@@ -302,7 +306,7 @@ private fun DuesAnalyticsSheetContent(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (lang == AppLanguage.URDU) "برابر" else "Settled",
+                                    text = lang.pick("Settled", "برابر", "बराबर"),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -321,12 +325,12 @@ private fun DuesAnalyticsSheetContent(
                             } else 0
                             DuesLegendRow(
                                 color = getColor,
-                                label = if (lang == AppLanguage.URDU) "لینا ہے ($getCount کھاتے)" else "To Get ($getCount acc)",
+                                label = lang.pick("To Get ($getCount acc)", "لینا ہے ($getCount کھاتے)", "लेना है ($getCount खाते)"),
                                 amount = "${formatNeondraAmount(overallSummary.totalToGet)} ($getPct%)"
                             )
                             DuesLegendRow(
                                 color = giveColor,
-                                label = if (lang == AppLanguage.URDU) "دینا ہے ($giveCount کھاتے)" else "To Give ($giveCount acc)",
+                                label = lang.pick("To Give ($giveCount acc)", "دینا ہے ($giveCount کھاتے)", "देना है ($giveCount खाते)"),
                                 amount = "${formatNeondraAmount(overallSummary.totalToGive)} ($givePct%)"
                             )
                         }
@@ -352,13 +356,13 @@ private fun DuesAnalyticsSheetContent(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "ماہانہ لین دین (دیا بمقابلہ لیا)" else "Monthly Gave vs Got",
+                            text = lang.pick("Monthly Gave vs Got", "ماہانہ لین دین (دیا بمقابلہ لیا)", "मासिक लेन-देन (दिया बनाम लिया)"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            DuesLegendDot(color = getColor, label = if (lang == AppLanguage.URDU) "دیا" else "Gave")
-                            DuesLegendDot(color = giveColor, label = if (lang == AppLanguage.URDU) "لیا" else "Got")
+                            DuesLegendDot(color = getColor, label = lang.pick("Gave", "دیا", "दिया"))
+                            DuesLegendDot(color = giveColor, label = lang.pick("Got", "لیا", "लिया"))
                         }
                     }
 
@@ -442,7 +446,7 @@ private fun DuesAnalyticsSheetContent(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = if (lang == AppLanguage.URDU) "سب سے زیادہ بقایا کھاتے" else "Top Pending Accounts",
+                            text = lang.pick("Top Pending Accounts", "سب سے زیادہ بقایا کھاتے", "शीर्ष बकाया खाते"),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )

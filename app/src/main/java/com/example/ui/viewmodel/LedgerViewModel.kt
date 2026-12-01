@@ -873,11 +873,11 @@ class LedgerViewModel(
         _hasAppPin.value = true
         _appLockEnabled.value = true
         _isAppLocked.value = false
-        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
-            "ایپ لاک فعال ہو گیا ہے"
-        } else {
-            "App Lock enabled."
-        }
+        _actionMessage.value = _appLanguage.value.pick(
+            en = "App Lock enabled.",
+            ur = "ایپ لاک فعال ہو گیا ہے",
+            hi = "ऐप लॉक चालू हो गया है।"
+        )
     }
 
     fun toggleAppLock(context: Context, enabled: Boolean) {
@@ -985,11 +985,11 @@ class LedgerViewModel(
                 _lastUndoTrashId.value = null
             }
             _isSaving.value = false
-            _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
-                "\"${target.title}\" کامیابی سے بحال کر دیا گیا"
-            } else {
-                "Restored \"${target.title}\" from Trash."
-            }
+            _actionMessage.value = _appLanguage.value.pick(
+                en = "Restored \"${target.title}\" from Trash.",
+                ur = "\"${target.title}\" کامیابی سے بحال کر دیا گیا",
+                hi = "\"${target.title}\" ट्रैश से रीस्टोर हो गया।"
+            )
         }
     }
 
@@ -998,21 +998,21 @@ class LedgerViewModel(
         if (_lastUndoTrashId.value == trashId) {
             _lastUndoTrashId.value = null
         }
-        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
-            "آئٹم مستقل طور پر حذف ہو گیا"
-        } else {
-            "Item permanently deleted."
-        }
+        _actionMessage.value = _appLanguage.value.pick(
+            en = "Item permanently deleted.",
+            ur = "آئٹم مستقل طور پر حذف ہو گیا",
+            hi = "आइटम स्थायी रूप से हटाया गया।"
+        )
     }
 
     fun emptyTrash(context: Context) {
         _trashItems.value = TrashStorage.clearAll(context)
         _lastUndoTrashId.value = null
-        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
-            "ریسائیکل بن خالی کر دیا گیا"
-        } else {
-            "Trash emptied."
-        }
+        _actionMessage.value = _appLanguage.value.pick(
+            en = "Trash emptied.",
+            ur = "ریسائیکل بن خالی کر دیا گیا",
+            hi = "ट्रैश खाली कर दिया गया।"
+        )
     }
 
     fun setSearchQuery(query: String) {
@@ -1521,17 +1521,17 @@ class LedgerViewModel(
                     isBusy = false,
                     lastBackupMillis = exportedAt,
                     lastFileName = LocalBackupManager.DEFAULT_BACKUP_FILE_NAME,
-                    statusMessage = if (_appLanguage.value == AppLanguage.URDU) {
-                        "ایکسل بیک اپ (.xlsx) موبائل میں محفوظ ہو گیا"
-                    } else {
-                        "Excel backup (.xlsx) saved to device"
-                    }
+                    statusMessage = _appLanguage.value.pick(
+                        en = "Excel backup (.xlsx) saved to device",
+                        ur = "ایکسل بیک اپ (.xlsx) موبائل میں محفوظ ہو گیا",
+                        hi = "एक्सेल बैकअप (.xlsx) डिवाइस में सेव हो गया"
+                    )
                 )
-                _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
-                    "ایکسل بیک اپ کامیابی سے محفوظ ہو گیا"
-                } else {
-                    "Excel backup saved successfully to your device."
-                }
+                _actionMessage.value = _appLanguage.value.pick(
+                    en = "Excel backup saved successfully to your device.",
+                    ur = "ایکسل بیک اپ کامیابی سے محفوظ ہو گیا",
+                    hi = "एक्सेल बैकअप सफलतापूर्वक डिवाइस में सेव हो गया।"
+                )
             }.onFailure { err ->
                 _localBackupStatus.value = _localBackupStatus.value.copy(
                     isBusy = false,
@@ -1575,24 +1575,24 @@ class LedgerViewModel(
                     val totalRestored = ledgerCount + duesAddedCount
                     _localBackupStatus.value = _localBackupStatus.value.copy(
                         isBusy = false,
-                        statusMessage = if (_appLanguage.value == AppLanguage.URDU) {
-                            "$totalRestored ریکارڈز بحال ہو گئے"
-                        } else {
-                            "$totalRestored offline records restored"
-                        }
+                        statusMessage = _appLanguage.value.pick(
+                            en = "$totalRestored offline records restored",
+                            ur = "$totalRestored ریکارڈز بحال ہو گئے",
+                            hi = "$totalRestored ऑफ़लाइन रिकॉर्ड रीस्टोर हुए"
+                        )
                     )
                     _actionMessage.value = if (totalRestored > 0) {
-                        if (_appLanguage.value == AppLanguage.URDU) {
-                            "$totalRestored ریکارڈز آپ کے آف لائن ڈیٹا بیس میں شامل ہو گئے"
-                        } else {
-                            "$totalRestored records imported into your offline database."
-                        }
+                        _appLanguage.value.pick(
+                            en = "$totalRestored records imported into your offline database.",
+                            ur = "$totalRestored ریکارڈز آپ کے آف لائن ڈیٹا بیس میں شامل ہو گئے",
+                            hi = "$totalRestored रिकॉर्ड आपके ऑफ़लाइन डेटाबेस में जुड़ गए।"
+                        )
                     } else {
-                        if (_appLanguage.value == AppLanguage.URDU) {
-                            "اس بیک اپ کے تمام ریکارڈز پہلے سے محفوظ ہیں"
-                        } else {
-                            "All records from this backup are already stored on your device."
-                        }
+                        _appLanguage.value.pick(
+                            en = "All records from this backup are already stored on your device.",
+                            ur = "اس بیک اپ کے تمام ریکارڈز پہلے سے محفوظ ہیں",
+                            hi = "इस बैकअप के सभी रिकॉर्ड पहले से आपके डिवाइस में मौजूद हैं।"
+                        )
                     }
                 }.onFailure { err ->
                     _localBackupStatus.value = _localBackupStatus.value.copy(isBusy = false)
@@ -1703,13 +1703,25 @@ class LedgerViewModel(
                     }
                 }
                 _actionMessage.value = if (matchedBeforeSave != null) {
-                    "نیوندرا saved & linked to Family FN ${saved.familyId}."
+                    _appLanguage.value.pick(
+                        en = "Neondra saved & linked to Family FN ${saved.familyId}.",
+                        ur = "نیوندرا محفوظ ہو گیا اور فیملی FN ${saved.familyId} سے منسلک ہو گیا۔",
+                        hi = "न्योंद्रा सेव हुआ और परिवार FN ${saved.familyId} से जुड़ गया।"
+                    )
                 } else {
-                    "نیوندرا saved & created new Family FN ${saved.familyId}."
+                    _appLanguage.value.pick(
+                        en = "Neondra saved & created new Family FN ${saved.familyId}.",
+                        ur = "نیوندرا محفوظ ہو گیا اور نئی فیملی FN ${saved.familyId} بن گئی۔",
+                        hi = "न्योंद्रा सेव हुआ और नया परिवार FN ${saved.familyId} बन गया।"
+                    )
                 }
                 onSaved(saved)
             }.onFailure { err ->
-                _actionMessage.value = err.localizedMessage ?: "Failed to save نیوندرا entry."
+                _actionMessage.value = err.localizedMessage ?: _appLanguage.value.pick(
+                    en = "Failed to save Neondra entry.",
+                    ur = "نیوندرا اینٹری محفوظ نہیں ہو سکی۔",
+                    hi = "न्योंद्रा एंट्री सेव नहीं हो सकी।"
+                )
             }
         }
     }

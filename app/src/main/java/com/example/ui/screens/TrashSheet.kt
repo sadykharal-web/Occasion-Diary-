@@ -15,9 +15,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.RestoreFromTrash
+import com.example.ui.icons.rounded.DeleteForever
+import com.example.ui.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.RestoreFromTrash
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -94,11 +94,11 @@ private fun TrashSheetContent(
             title = { Text(strings.emptyTrash, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    if (lang == AppLanguage.URDU) {
-                        "کیا آپ واقعی ٹراش میں موجود تمام ${items.size} آئٹمز ہمیشہ کے لیے حذف کرنا چاہتے ہیں؟"
-                    } else {
-                        "Permanently delete all ${items.size} items in Trash? This cannot be undone."
-                    }
+                    lang.pick(
+                        "Permanently delete all ${items.size} items in Trash? This cannot be undone.",
+                        "کیا آپ واقعی ٹراش میں موجود تمام ${items.size} آئٹمز ہمیشہ کے لیے حذف کرنا چاہتے ہیں؟",
+                        "क्या आप वाकई ट्रैश के सभी ${items.size} आइटम हमेशा के लिए हटाना चाहते हैं? इसे वापस नहीं लाया जा सकता।"
+                    )
                 )
             },
             confirmButton = {
@@ -113,7 +113,7 @@ private fun TrashSheetContent(
             },
             dismissButton = {
                 TextButton(onClick = { showEmptyConfirm = false }) {
-                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -150,11 +150,11 @@ private fun TrashSheetContent(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "${items.size} آئٹمز • 30 دن بعد خود بخود ختم ہو جائیں گے"
-                        } else {
-                            "${items.size} items • Auto-deleted after 30 days"
-                        },
+                        text = lang.pick(
+                            "${items.size} items • Auto-deleted after 30 days",
+                            "${items.size} آئٹمز • 30 دن بعد خود بخود ختم ہو جائیں گے",
+                            "${items.size} आइटम • 30 दिनों बाद स्वतः हट जाएँगे"
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -235,11 +235,11 @@ private fun TrashSheetContent(
                                     )
                                 }
                                 Text(
-                                    text = if (lang == AppLanguage.URDU) {
-                                        "${item.remainingDays()} دن باقی"
-                                    } else {
-                                        "${item.remainingDays()}d left"
-                                    },
+                                    text = lang.pick(
+                                        "${item.remainingDays()}d left",
+                                        "${item.remainingDays()} دن باقی",
+                                        "${item.remainingDays()} दिन शेष"
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

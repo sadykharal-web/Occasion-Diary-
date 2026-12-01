@@ -162,20 +162,20 @@ class DuesViewModel(
             val trashed = TrashedItem(
                 itemType = TrashedItemType.DUE_ACCOUNT,
                 title = archivedAcc.name,
-                subtitle = if (lang == AppLanguage.URDU) {
-                    "${removedTxs.size} اینٹریاں • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•')
-                } else {
-                    "${removedTxs.size} entries • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•')
-                },
+                subtitle = lang.pick(
+                    en = "${removedTxs.size} entries • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•'),
+                    ur = "${removedTxs.size} اینٹریاں • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•'),
+                    hi = "${removedTxs.size} एंट्रियाँ • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•')
+                ),
                 dueAccounts = listOf(archivedAcc),
                 dueTransactions = removedTxs
             )
             TrashStorage.addItem(appContext, trashed)
-            val msg = if (lang == AppLanguage.URDU) {
-                "\"${archivedAcc.name}\" ٹراش میں منتقل کر دیا گیا"
-            } else {
-                "\"${archivedAcc.name}\" moved to Trash."
-            }
+            val msg = lang.pick(
+                en = "\"${archivedAcc.name}\" moved to Trash.",
+                ur = "\"${archivedAcc.name}\" ٹراش میں منتقل کر دیا گیا",
+                hi = "\"${archivedAcc.name}\" ट्रैश में भेजा गया।"
+            )
             onMovedToTrash(trashed.trashId, msg)
         }
         if (shouldAutoSync(appContext)) {
@@ -299,9 +299,9 @@ class DuesViewModel(
         if (archivedTx != null) {
             val lang = AppLanguagePreferences.getLanguage(appContext)
             val directionLabel = if (archivedTx.type == DueTransactionType.YOU_GAVE) {
-                if (lang == AppLanguage.URDU) "دیا" else "You Gave"
+                lang.pick("You Gave", "دیا", "दिया")
             } else {
-                if (lang == AppLanguage.URDU) "لیا" else "You Got"
+                lang.pick("You Got", "لیا", "लिया")
             }
             val title = buildString {
                 if (parentAccountName.isNotBlank()) {
@@ -317,11 +317,11 @@ class DuesViewModel(
                 dueTransactions = listOf(archivedTx)
             )
             TrashStorage.addItem(appContext, trashed)
-            val msg = if (lang == AppLanguage.URDU) {
-                "ڈیوز اینٹری ٹراش میں منتقل کر دی گئی"
-            } else {
-                "Dues entry moved to Trash."
-            }
+            val msg = lang.pick(
+                en = "Dues entry moved to Trash.",
+                ur = "ڈیوز اینٹری ٹراش میں منتقل کر دی گئی",
+                hi = "ड्यूज़ एंट्री ट्रैश में भेजी गई।"
+            )
             onMovedToTrash(trashed.trashId, msg)
         }
         val accToSync = updatedAccount

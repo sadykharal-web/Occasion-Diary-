@@ -66,7 +66,11 @@ fun rememberVoiceInputLauncher(
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(
                 RecognizerIntent.EXTRA_LANGUAGE,
-                if (language == AppLanguage.URDU) "ur-PK" else "en-US"
+                when (language) {
+                    AppLanguage.ENGLISH -> "en-US"
+                    AppLanguage.URDU -> "ur-PK"
+                    AppLanguage.HINDI -> "hi-IN"
+                }
             )
             putExtra(RecognizerIntent.EXTRA_PROMPT, prompt)
         }
@@ -75,11 +79,11 @@ fun rememberVoiceInputLauncher(
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(
                 context,
-                if (language == AppLanguage.URDU) {
-                    "اس ڈیوائس پر وائس ٹائپنگ دستیاب نہیں ہے"
-                } else {
-                    "Voice typing service is not available on this device."
-                },
+                language.pick(
+                    "Voice typing service is not available on this device.",
+                    "اس ڈیوائس پر وائس ٹائپنگ دستیاب نہیں ہے",
+                    "इस डिवाइस पर वॉइस टाइपिंग उपलब्ध नहीं है।"
+                ),
                 Toast.LENGTH_SHORT
             ).show()
         }

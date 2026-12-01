@@ -23,12 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CalendarToday
-import androidx.compose.material.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.CalendarToday
+import com.example.ui.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.NotificationsOff
-import androidx.compose.material.icons.rounded.PictureAsPdf
+import com.example.ui.icons.rounded.NotificationsActive
+import com.example.ui.icons.rounded.NotificationsOff
+import com.example.ui.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -71,8 +71,11 @@ import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
+import com.example.ui.theme.localizedDirectionLabel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,6 +93,7 @@ fun ActivityDetailScreen(
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
@@ -104,8 +108,16 @@ fun ActivityDetailScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("Delete Entry?") },
-            text = { Text("Are you sure you want to permanently delete this entry for \"${record.name}\"?") },
+            title = { Text(lang.pick("Delete Entry?", "اینٹری حذف کریں؟", "एंट्री हटाएँ?")) },
+            text = {
+                Text(
+                    lang.pick(
+                        "Are you sure you want to permanently delete this entry for \"${record.name}\"?",
+                        "کیا آپ واقعی \"${record.name}\" کی یہ اینٹری مستقل طور پر حذف کرنا چاہتے ہیں؟",
+                        "क्या आप वाकई \"${record.name}\" की यह एंट्री हमेशा के लिए हटाना चाहते हैं?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -113,12 +125,12 @@ fun ActivityDetailScreen(
                         onDelete()
                     }
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(strings.deleteLabel, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -142,7 +154,7 @@ fun ActivityDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Back"
+                            contentDescription = lang.pick("Back", "واپس", "वापस")
                         )
                     }
                 },
@@ -173,7 +185,7 @@ fun ActivityDetailScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Delete entry",
+                            contentDescription = strings.deleteLabel,
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
@@ -189,7 +201,7 @@ fun ActivityDetailScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Edit,
-                    contentDescription = "Edit entry"
+                    contentDescription = lang.pick("Edit Entry", "اینٹری میں ترمیم", "एंट्री संपादित करें")
                 )
             }
         }
@@ -219,12 +231,21 @@ fun ActivityDetailScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         DetailFieldRow(label = "FN", value = record.familyId.ifBlank { "—" })
-                        DetailFieldRow(label = "Name", value = record.name.ifBlank { "—" })
-                        DetailFieldRow(label = "Father's Name", value = record.fatherName.ifBlank { "—" })
-                        DetailFieldRow(label = "Address", value = record.address.ifBlank { "—" })
+                        DetailFieldRow(
+                            label = lang.pick("Name", "نام", "नाम"),
+                            value = record.name.ifBlank { "—" }
+                        )
+                        DetailFieldRow(
+                            label = lang.pick("Father's Name", "والد کا نام", "पिता का नाम"),
+                            value = record.fatherName.ifBlank { "—" }
+                        )
+                        DetailFieldRow(
+                            label = lang.pick("Address", "پتہ", "पता"),
+                            value = record.address.ifBlank { "—" }
+                        )
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "Event Type",
+                                text = lang.pick("Event Type", "تقریب کی قسم", "इवेंट का प्रकार"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -243,21 +264,24 @@ fun ActivityDetailScreen(
                                 )
                             }
                         }
-                        DetailFieldRow(label = "Event Name", value = record.eventDetail.ifBlank { "—" })
                         DetailFieldRow(
-                            label = "Event Date",
+                            label = lang.pick("Event Name", "تقریب کا نام", "इवेंट का नाम"),
+                            value = record.eventDetail.ifBlank { "—" }
+                        )
+                        DetailFieldRow(
+                            label = lang.pick("Event Date", "تقریب کی تاریخ", "इवेंट की तारीख"),
                             value = formatDisplayDate(record.eventDateMillis)
                         )
                         if (record.createdAtMillis > 0L) {
                             DetailFieldRow(
-                                label = "Date & Time",
+                                label = lang.pick("Date & Time", "تاریخ اور وقت", "तारीख और समय"),
                                 value = formatDisplayDateTime(record.createdAtMillis)
                             )
                         }
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                text = "In / Out Type",
+                                text = lang.pick("In / Out Type", "آمدن / خرچ کی قسم", "आवक / जावक प्रकार"),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -267,21 +291,24 @@ fun ActivityDetailScreen(
                             ) {
                                 DirectionPill(direction = record.parsedDirection)
                                 Text(
-                                    text = record.parsedDirection.displayLabel,
+                                    text = localizedDirectionLabel(record.parsedDirection, lang),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
 
                         DetailFieldRow(
-                            label = "تحائف",
-                            value = record.homeItems.ifBlank { "No items listed" }
+                            label = strings.giftsLabel,
+                            value = record.homeItems.ifBlank {
+                                lang.pick("No items listed", "کوئی تحائف درج نہیں", "कोई सामान दर्ज नहीं")
+                            }
                         )
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
 
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             val hasExtraMoney = record.cashAmount > 0L || record.haarAmount > 0L || record.salamiAmount > 0L
+                            val urduFont = if (lang == AppLanguage.URDU) NotoArabicFamily else null
                             if (hasExtraMoney) {
                                 if (record.cashAmount > 0L) {
                                     Row(
@@ -289,9 +316,9 @@ fun ActivityDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "نقد",
+                                            text = strings.cashLabel,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = NotoArabicFamily,
+                                            fontFamily = urduFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
@@ -307,9 +334,9 @@ fun ActivityDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "ہار",
+                                            text = strings.haarLabel,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = NotoArabicFamily,
+                                            fontFamily = urduFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
@@ -325,9 +352,9 @@ fun ActivityDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "سلامی",
+                                            text = strings.salamiLabel,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = NotoArabicFamily,
+                                            fontFamily = urduFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
@@ -343,9 +370,9 @@ fun ActivityDetailScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "نیوندرا",
+                                            text = strings.neondraLabel,
                                             style = MaterialTheme.typography.bodyMedium,
-                                            fontFamily = NotoArabicFamily,
+                                            fontFamily = urduFont,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         Text(
@@ -357,9 +384,9 @@ fun ActivityDetailScreen(
                                 }
                             }
                             Text(
-                                text = if (hasExtraMoney) "Total Amount" else "نیوندرا",
+                                text = if (hasExtraMoney) strings.totalAmountLabel else strings.neondraLabel,
                                 style = MaterialTheme.typography.labelMedium,
-                                fontFamily = if (hasExtraMoney) null else NotoArabicFamily,
+                                fontFamily = if (hasExtraMoney) null else urduFont,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
@@ -404,15 +431,15 @@ fun ActivityDetailScreen(
                                 )
                                 Column {
                                     Text(
-                                        text = "Reminder",
+                                        text = strings.remindersLabel,
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
                                         text = if (record.reminderEnabled) {
-                                            "${formatReminderOffsetLabel(record.reminderMinutesBefore)} (${formatDisplayDate(record.reminderAtMillis)})"
+                                            "${formatReminderOffsetLabel(record.reminderMinutesBefore, lang)} (${formatDisplayDate(record.reminderAtMillis)})"
                                         } else {
-                                            "Currently Off"
+                                            lang.pick("Currently Off", "فی الحال بند ہے", "फिलहाल बंद है")
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -442,7 +469,7 @@ fun ActivityDetailScreen(
 
                         Button(
                             onClick = {
-                                val intent = CalendarIntentHelper.buildInsertCalendarIntent(record)
+                                val intent = CalendarIntentHelper.buildInsertCalendarIntent(record, lang)
                                 runCatching { context.startActivity(intent) }
                                 onCalendarSynced()
                             },
@@ -463,9 +490,17 @@ fun ActivityDetailScreen(
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (record.calendarSynced) {
-                                    "Open Calendar Again (Saved)"
+                                    lang.pick(
+                                        "Open Calendar Again (Saved)",
+                                        "کیلنڈر دوبارہ کھولیں (محفوظ)",
+                                        "कैलेंडर फिर खोलें (सेव है)"
+                                    )
                                 } else {
-                                    "Add to Device Calendar"
+                                    lang.pick(
+                                        "Add to Device Calendar",
+                                        "ڈیوائس کیلنڈر میں شامل کریں",
+                                        "डिवाइस कैलेंडर में जोड़ें"
+                                    )
                                 }
                             )
                         }
@@ -492,12 +527,16 @@ fun ActivityDetailScreen(
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Family Balance Summary (${relatedRecords.size} entries)",
+                                text = lang.pick(
+                                    "Family Balance Summary (${relatedRecords.size} entries)",
+                                    "خاندانی بیلنس کا خلاصہ (${relatedRecords.size} اینٹریاں)",
+                                    "पारिवारिक बैलेंस सारांश (${relatedRecords.size} एंट्रियाँ)"
+                                ),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Total In: ${formatNeondraAmount(familyIn)}  •  Total Out: ${formatNeondraAmount(familyOut)}  •  Net: ${formatNeondraAmount(familyIn - familyOut)}",
+                                text = "${strings.totalInLabel}: ${formatNeondraAmount(familyIn)}  •  ${strings.totalOutLabel}: ${formatNeondraAmount(familyOut)}  •  ${strings.netLabel}: ${formatNeondraAmount(familyIn - familyOut)}",
                                 style = MaterialTheme.typography.bodyMedium
                             )
                         }
@@ -544,7 +583,7 @@ fun ActivityDetailScreen(
                 ) {
                     Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Edit Entry")
+                    Text(lang.pick("Edit Entry", "اینٹری میں ترمیم", "एंट्री संपादित करें"))
                 }
 
                 Spacer(modifier = Modifier.height(72.dp))

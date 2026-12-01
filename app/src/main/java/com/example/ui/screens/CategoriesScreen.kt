@@ -26,9 +26,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Category
+import com.example.ui.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.DeleteOutline
+import com.example.ui.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
@@ -63,6 +63,9 @@ import com.example.data.ActivityRecord
 import com.example.data.CategoryStyleCatalog
 import com.example.data.UiState
 import com.example.ui.components.CategoryBadge
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
+import com.example.ui.theme.localizedEventTypeLabel
 import com.example.ui.viewmodel.LedgerDashboardData
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,6 +80,8 @@ fun CategoriesScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     val data = (state as? UiState.Success)?.data
     val categories = data?.categories ?: emptyList()
     val activities = data?.activities ?: emptyList()
@@ -98,10 +103,19 @@ fun CategoriesScreen(
 
     if (deletingCategory != null) {
         val cat = deletingCategory!!
+        val catDisplay = localizedEventTypeLabel(cat.name, lang)
         AlertDialog(
             onDismissRequest = { deletingCategory = null },
-            title = { Text("Delete Event Type?") },
-            text = { Text("Are you sure you want to delete the \"${cat.name}\" event type?") },
+            title = { Text(lang.pick("Delete Event Type?", "تقریب کی قسم حذف کریں؟", "इवेंट श्रेणी हटाएँ?")) },
+            text = {
+                Text(
+                    lang.pick(
+                        "Are you sure you want to delete the \"$catDisplay\" event type?",
+                        "کیا آپ واقعی \"$catDisplay\" قسم کو حذف کرنا چاہتے ہیں؟",
+                        "क्या आप वाकई \"$catDisplay\" श्रेणी हटाना चाहते हैं?"
+                    )
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -109,11 +123,11 @@ fun CategoriesScreen(
                         onDeleteCategory(cat.id)
                     }
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(strings.deleteLabel, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingCategory = null }) { Text("Cancel") }
+                TextButton(onClick = { deletingCategory = null }) { Text(strings.cancelLabel) }
             }
         )
     }
@@ -122,10 +136,18 @@ fun CategoriesScreen(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text("Event Types", fontWeight = FontWeight.Bold) },
+                title = {
+                    Text(
+                        lang.pick("Event Types", "تقریب کی اقسام", "इवेंट श्रेणियाँ"),
+                        fontWeight = FontWeight.Bold
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("categories_back_button")) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = lang.pick("Back", "واپس", "वापस")
+                        )
                     }
                 }
             )
@@ -140,7 +162,10 @@ fun CategoriesScreen(
                 contentColor = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.testTag("add_category_fab")
             ) {
-                Icon(Icons.Rounded.Add, contentDescription = "Add new event type")
+                Icon(
+                    Icons.Rounded.Add,
+                    contentDescription = lang.pick("Add new event type", "نئی قسم شامل کریں", "नई श्रेणी जोड़ें")
+                )
             }
         }
     ) { innerPadding ->
@@ -179,12 +204,16 @@ fun CategoriesScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Event Types (${categories.size})",
+                                    text = "${lang.pick("Event Types", "تقریب کی اقسام", "इवेंट श्रेणियाँ")} (${categories.size})",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Pick a distinct color and icon for each event type. Renaming an event type automatically updates all linked entries.",
+                                    text = lang.pick(
+                                        "Pick a distinct color and icon for each event type. Renaming an event type automatically updates all linked entries.",
+                                        "ہر تقریب کی قسم کے لیے رنگ اور آئیکن منتخب کریں۔ نام بدلنے سے تمام منسلک اینٹریاں خودکار اپ ڈیٹ ہو جائیں گی۔",
+                                        "प्रत्येक इवेंट श्रेणी के लिए अलग रंग और आइकन चुनें। नाम बदलने पर सभी जुड़ी एंट्रियाँ अपने-आप अपडेट हो जाएँगी।"
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -216,13 +245,19 @@ fun CategoriesScreen(
                                     modifier = Modifier.size(44.dp)
                                 )
                                 Text(
-                                    text = "No Event Types Yet",
+                                    text = lang.pick("No Event Types Yet", "ابھی کوئی قسم موجود نہیں", "अभी कोई श्रेणी नहीं है"),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     textAlign = TextAlign.Center
                                 )
                                 OutlinedButton(onClick = onSeedDefaults) {
-                                    Text("Load Default Event Types (شادی، نکاح، عقیقہ، سالگرہ)")
+                                    Text(
+                                        lang.pick(
+                                            "Load Default Event Types (Wedding, Nikah, Aqiqah, Birthday)",
+                                            "بنیادی اقسام لوڈ کریں (شادی، نکاح، عقیقہ، سالگرہ)",
+                                            "डिफ़ॉल्ट श्रेणियाँ लोड करें (शादी, निकाह, अक़ीक़ा, जन्मदिन)"
+                                        )
+                                    )
                                 }
                             }
                         }
@@ -252,10 +287,12 @@ private fun CategoryRowCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     val usageCount = remember(activities, category.name) {
         activities.count { it.eventType.equals(category.name, ignoreCase = true) }
     }
     val color = category.parsedColor
+    val entriesWord = lang.pick("entries", "اینٹریاں", "एंट्रियाँ")
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -294,12 +331,12 @@ private fun CategoryRowCard(
                 }
                 Column {
                     Text(
-                        text = category.name,
+                        text = localizedEventTypeLabel(category.name, lang),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "$usageCount entries • ${category.colorHex}",
+                        text = "$usageCount $entriesWord • ${category.colorHex}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -308,12 +345,15 @@ private fun CategoryRowCard(
 
             Row {
                 IconButton(onClick = onEdit, modifier = Modifier.testTag("edit_category_${category.id}")) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "Edit event type")
+                    Icon(
+                        Icons.Rounded.Edit,
+                        contentDescription = lang.pick("Edit event type", "ترمیم", "संपादित करें")
+                    )
                 }
                 IconButton(onClick = onDelete, modifier = Modifier.testTag("delete_category_${category.id}")) {
                     Icon(
                         Icons.Rounded.DeleteOutline,
-                        contentDescription = "Delete event type",
+                        contentDescription = lang.pick("Delete event type", "حذف کریں", "हटाएँ"),
                         tint = MaterialTheme.colorScheme.error
                     )
                 }
@@ -329,6 +369,8 @@ fun CategoryEditorDialog(
     onDismiss: () -> Unit,
     onConfirm: (ActivityCategory) -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var selectedColorHex by remember {
         mutableStateOf(initial?.colorHex ?: CategoryStyleCatalog.COLOR_PALETTE.first().hex)
@@ -349,7 +391,11 @@ fun CategoryEditorDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (initial == null) "Create New Event Type" else "Edit Event Type",
+                text = if (initial == null) {
+                    lang.pick("Create New Event Type", "نئی قسم بنائیں", "नई श्रेणी बनाएँ")
+                } else {
+                    lang.pick("Edit Event Type", "قسم میں ترمیم", "श्रेणी संपादित करें")
+                },
                 fontWeight = FontWeight.Bold
             )
         },
@@ -359,9 +405,12 @@ fun CategoryEditorDialog(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Preview:", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        lang.pick("Preview:", "پیش نظارہ:", "प्रीव्यू:"),
+                        style = MaterialTheme.typography.labelMedium
+                    )
                     CategoryBadge(
-                        label = name.ifBlank { "Event Type" },
+                        label = name.ifBlank { lang.pick("Event Type", "تقریب کی قسم", "इवेंट श्रेणी") },
                         color = previewColor,
                         icon = previewIcon
                     )
@@ -370,8 +419,16 @@ fun CategoryEditorDialog(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("Event Type Name *") },
-                    placeholder = { Text("e.g. شادی، نکاح، عقیقہ، سالگرہ") },
+                    label = { Text(lang.pick("Event Type Name *", "قسم کا نام *", "श्रेणी का नाम *")) },
+                    placeholder = {
+                        Text(
+                            lang.pick(
+                                "e.g. Wedding, Nikah, Aqiqah, Birthday",
+                                "مثلاً شادی، نکاح، عقیقہ، سالگرہ",
+                                "जैसे शादी, निकाह, अक़ीक़ा, जन्मदिन"
+                            )
+                        )
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
@@ -379,7 +436,10 @@ fun CategoryEditorDialog(
                         .testTag("category_name_input")
                 )
 
-                Text("Pick Color:", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    lang.pick("Pick Color:", "رنگ منتخب کریں:", "रंग चुनें:"),
+                    style = MaterialTheme.typography.labelLarge
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -414,7 +474,10 @@ fun CategoryEditorDialog(
                     }
                 }
 
-                Text("Pick Icon:", style = MaterialTheme.typography.labelLarge)
+                Text(
+                    lang.pick("Pick Icon:", "آئیکن منتخب کریں:", "आइकन चुनें:"),
+                    style = MaterialTheme.typography.labelLarge
+                )
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -460,7 +523,11 @@ fun CategoryEditorDialog(
                 onClick = {
                     val clean = name.trim()
                     if (clean.isEmpty()) {
-                        error = "Event type name is required."
+                        error = lang.pick(
+                            "Event type name is required.",
+                            "قسم کا نام ضروری ہے۔",
+                            "श्रेणी का नाम ज़रूरी है।"
+                        )
                         return@TextButton
                     }
                     onConfirm(
@@ -475,11 +542,11 @@ fun CategoryEditorDialog(
                 },
                 modifier = Modifier.testTag("save_category_button")
             ) {
-                Text("Save")
+                Text(strings.saveLabel)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = onDismiss) { Text(strings.cancelLabel) }
         }
     )
 }

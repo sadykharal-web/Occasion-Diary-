@@ -23,25 +23,25 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.EventNote
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import com.example.ui.icons.automirrored.rounded.EventNote
+import com.example.ui.icons.automirrored.rounded.Sort
+import com.example.ui.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BarChart
-import androidx.compose.material.icons.rounded.CalendarMonth
+import com.example.ui.icons.rounded.BarChart
+import com.example.ui.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Event
-import androidx.compose.material.icons.rounded.EventAvailable
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Groups
+import com.example.ui.icons.rounded.Event
+import com.example.ui.icons.rounded.EventAvailable
+import com.example.ui.icons.rounded.ExpandLess
+import com.example.ui.icons.rounded.ExpandMore
+import com.example.ui.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
-import androidx.compose.material.icons.rounded.Mic
+import com.example.ui.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Schedule
+import com.example.ui.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -108,10 +108,12 @@ import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.rememberVoiceInputLauncher
+import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
@@ -129,6 +131,20 @@ enum class EventsSectionViewMode(val label: String) {
     FAMILIES("Families"),
     EVENTS("Events"),
     ALL_ENTRIES("All Entries")
+}
+
+fun LedgerSortOrder.localizedLabel(lang: AppLanguage): String = when (this) {
+    LedgerSortOrder.FN -> lang.pick("Sort by: FN", "ترتیب: FN", "क्रम: FN")
+    LedgerSortOrder.NAME_AZ -> lang.pick("Sort by: Name (A-Z)", "ترتیب: نام (A-Z)", "क्रम: नाम (A-Z)")
+    LedgerSortOrder.EVENT_NAME -> lang.pick("Sort by: Event Name", "ترتیب: تقریب کا نام", "क्रम: इवेंट नाम")
+    LedgerSortOrder.EVENT_TYPE -> lang.pick("Sort by: Event Type", "ترتیب: تقریب کی قسم", "क्रम: इवेंट प्रकार")
+}
+
+fun LedgerSortOrder.localizedShortLabel(lang: AppLanguage): String = when (this) {
+    LedgerSortOrder.FN -> "FN"
+    LedgerSortOrder.NAME_AZ -> lang.pick("Name", "نام", "नाम")
+    LedgerSortOrder.EVENT_NAME -> lang.pick("Event", "تقریب", "इवेंट")
+    LedgerSortOrder.EVENT_TYPE -> lang.pick("Type", "قسم", "प्रकार")
 }
 
 data class SameDateEventGroup(
@@ -437,17 +453,18 @@ fun filterLedgerActivities(
 
 fun formatRelativeDayBadge(
     eventDateMillis: Long,
-    nowMillis: Long = System.currentTimeMillis()
+    nowMillis: Long = System.currentTimeMillis(),
+    language: AppLanguage = AppLanguage.ENGLISH
 ): String {
     val todayStart = localDayStartMillis(nowMillis)
     val eventStart = localDayStartMillis(eventDateMillis)
     val deltaDays = TimeUnit.MILLISECONDS.toDays(eventStart - todayStart)
     return when {
-        deltaDays < 0L -> "Past"
-        deltaDays == 0L -> "Today"
-        deltaDays == 1L -> "Tomorrow"
-        deltaDays <= 365L -> "In $deltaDays days"
-        else -> "In ${deltaDays / 30} mo"
+        deltaDays < 0L -> language.pick("Past", "گزشتہ", "बीता हुआ")
+        deltaDays == 0L -> language.pick("Today", "آج", "आज")
+        deltaDays == 1L -> language.pick("Tomorrow", "کل", "कल")
+        deltaDays <= 365L -> language.pick("In $deltaDays days", "$deltaDays دن بعد", "$deltaDays दिन में")
+        else -> language.pick("In ${deltaDays / 30} mo", "${deltaDays / 30} ماہ بعد", "${deltaDays / 30} माह में")
     }
 }
 
@@ -527,6 +544,7 @@ fun LedgerScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     val isDark = LocalAppDarkTheme.current
     var viewMode by rememberSaveable { mutableStateOf(EventsSectionViewMode.FAMILIES) }
@@ -580,12 +598,12 @@ fun LedgerScreen(
                         showCustomDatePicker = false
                     }
                 ) {
-                    Text("Apply")
+                    Text(lang.pick("Apply", "لاگو کریں", "लागू करें"))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showCustomDatePicker = false }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         ) {
@@ -610,14 +628,33 @@ fun LedgerScreen(
         } ?: 0
         AlertDialog(
             onDismissRequest = { deletingFamily = null },
-            title = { Text("Delete Family (FN ${famToDelete.familyId})?") },
+            title = {
+                Text(
+                    lang.pick(
+                        "Delete Family (FN ${famToDelete.familyId})?",
+                        "فیملی (FN ${famToDelete.familyId}) حذف کریں؟",
+                        "परिवार (FN ${famToDelete.familyId}) हटाएँ?"
+                    )
+                )
+            },
             text = {
                 Text(
                     buildString {
-                        append("Are you sure you want to delete \"${famToDelete.name}\" (FN ${famToDelete.familyId})?")
+                        append(
+                            lang.pick(
+                                "Are you sure you want to delete \"${famToDelete.name}\" (FN ${famToDelete.familyId})?",
+                                "کیا آپ واقعی \"${famToDelete.name}\" (FN ${famToDelete.familyId}) کو حذف کرنا چاہتے ہیں؟",
+                                "क्या आप वाकई \"${famToDelete.name}\" (FN ${famToDelete.familyId}) को हटाना चाहते हैं?"
+                            )
+                        )
                         if (linkedCount > 0) {
-                            append("\n\nThis family currently has $linkedCount ledger ")
-                            append(if (linkedCount == 1) "entry." else "entries.")
+                            append(
+                                lang.pick(
+                                    "\n\nThis family currently has $linkedCount ledger ${if (linkedCount == 1) "entry." else "entries."}",
+                                    "\n\nاس فیملی کی فی الحال $linkedCount اینٹریاں موجود ہیں۔",
+                                    "\n\nइस परिवार में वर्तमान में $linkedCount लेजर एंट्रियाँ हैं।"
+                                )
+                            )
                         }
                     }
                 )
@@ -629,12 +666,12 @@ fun LedgerScreen(
                         onDeleteFamily(famToDelete.id)
                     }
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text(strings.deleteLabel, color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingFamily = null }) {
-                    Text("Cancel")
+                    Text(strings.cancelLabel)
                 }
             }
         )
@@ -675,7 +712,7 @@ fun LedgerScreen(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Add,
-                    contentDescription = "Add Entry"
+                    contentDescription = strings.newEntryLabel
                 )
             }
         }
@@ -802,8 +839,8 @@ fun LedgerScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = "نیوندرا",
-                                        fontFamily = NotoArabicFamily,
+                                        text = strings.neondraLabel,
+                                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -843,7 +880,7 @@ fun LedgerScreen(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         if (searchQuery.isNotEmpty()) {
                                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                                                Icon(Icons.Rounded.Clear, contentDescription = strings.clearFilter)
                                             }
                                         }
                                         IconButton(
@@ -955,53 +992,53 @@ fun LedgerScreen(
                                                 onDismissRequest = { showDateFilterMenu = false }
                                             ) {
                                                 DropdownMenuItem(
-                                                    text = { Text("All Dates") },
+                                                    text = { Text(lang.pick("All Dates", "تمام تاریخیں", "सभी तारीखें")) },
                                                     onClick = {
                                                         onClearDateRange()
                                                         showDateFilterMenu = false
                                                     }
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Today") },
+                                                    text = { Text(lang.pick("Today", "آج", "आज")) },
                                                     onClick = {
                                                         val now = System.currentTimeMillis()
-                                                        onDateRangeChange(now, now, "Today")
+                                                        onDateRangeChange(now, now, lang.pick("Today", "آج", "आज"))
                                                         showDateFilterMenu = false
                                                     }
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Last 7 Days") },
+                                                    text = { Text(lang.pick("Last 7 Days", "آخری 7 دن", "पिछले 7 दिन")) },
                                                     onClick = {
                                                         val now = System.currentTimeMillis()
-                                                        onDateRangeChange(now - 6L * 86_400_000L, now, "7 Days")
+                                                        onDateRangeChange(now - 6L * 86_400_000L, now, lang.pick("7 Days", "7 دن", "7 दिन"))
                                                         showDateFilterMenu = false
                                                     }
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("This Month") },
+                                                    text = { Text(lang.pick("This Month", "اس ماہ", "इस महीने")) },
                                                     onClick = {
                                                         val cal = Calendar.getInstance()
                                                         cal.set(Calendar.DAY_OF_MONTH, 1)
                                                         val start = cal.timeInMillis
                                                         val end = System.currentTimeMillis()
-                                                        onDateRangeChange(start, end, "This Month")
+                                                        onDateRangeChange(start, end, lang.pick("This Month", "اس ماہ", "इस महीने"))
                                                         showDateFilterMenu = false
                                                     }
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("This Year") },
+                                                    text = { Text(lang.pick("This Year", "اس سال", "इस साल")) },
                                                     onClick = {
                                                         val cal = Calendar.getInstance()
                                                         cal.set(Calendar.MONTH, Calendar.JANUARY)
                                                         cal.set(Calendar.DAY_OF_MONTH, 1)
                                                         val start = cal.timeInMillis
                                                         val end = System.currentTimeMillis()
-                                                        onDateRangeChange(start, end, "This Year")
+                                                        onDateRangeChange(start, end, lang.pick("This Year", "اس سال", "इस साल"))
                                                         showDateFilterMenu = false
                                                     }
                                                 )
                                                 DropdownMenuItem(
-                                                    text = { Text("Custom Date Range...") },
+                                                    text = { Text(lang.pick("Custom Date Range...", "اپنی مرضی کی تاریخ...", "कस्टम तारीख चुनें...")) },
                                                     onClick = {
                                                         showDateFilterMenu = false
                                                         showCustomDatePicker = true
@@ -1031,14 +1068,14 @@ fun LedgerScreen(
                                                 leadingIcon = {
                                                     Icon(
                                                         imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                                        contentDescription = "Sort entries",
+                                                        contentDescription = strings.sortPrefix,
                                                         tint = MaterialTheme.colorScheme.primary,
                                                         modifier = Modifier.size(16.dp)
                                                     )
                                                 },
                                                 label = {
                                                     Text(
-                                                        text = "${strings.sortPrefix}: ${sortOrder.shortLabel}",
+                                                        text = "${strings.sortPrefix}: ${sortOrder.localizedShortLabel(lang)}",
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 },
@@ -1052,7 +1089,7 @@ fun LedgerScreen(
                                                     DropdownMenuItem(
                                                         text = {
                                                             Text(
-                                                                text = option.label,
+                                                                text = option.localizedLabel(lang),
                                                                 fontWeight = if (option == sortOrder) FontWeight.Bold else FontWeight.Normal
                                                             )
                                                         },
@@ -1158,7 +1195,7 @@ fun LedgerScreen(
                                     ) { activity ->
                                         val (catColor, catIcon) = data.catalog.resolveCategoryVisual(activity.eventType)
                                         SwipeToEditContainer(
-                                            editLabel = "Edit",
+                                            editLabel = lang.pick("Edit", "ترمیم", "संपादित करें"),
                                             onEdit = { onEditActivityClick(activity) }
                                         ) {
                                             ActivitySummaryCard(
@@ -1181,7 +1218,7 @@ fun LedgerScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SwipeToEditContainer(
+internal fun SwipeToEditContainer(
     editLabel: String,
     onEdit: () -> Unit,
     content: @Composable () -> Unit
@@ -1236,8 +1273,10 @@ private fun RelativeDayPill(
     label: String,
     modifier: Modifier = Modifier
 ) {
-    val isUrgent = label == "Today" || label == "Tomorrow"
-    val isPast = label == "Past"
+    val lang = LocalAppLanguage.current
+    val isUrgent = label == lang.pick("Today", "آج", "आज") ||
+        label == lang.pick("Tomorrow", "کل", "कल")
+    val isPast = label == lang.pick("Past", "گزشتہ", "बीता हुआ")
     val containerColor = when {
         isUrgent -> MaterialTheme.colorScheme.tertiaryContainer
         isPast -> MaterialTheme.colorScheme.surfaceVariant
@@ -1309,9 +1348,10 @@ private fun UpcomingEventOccasionCard(
                         .minimumInteractiveComponentSize()
                         .testTag("edit_upcoming_event_${event.id}")
                 ) {
+                    val lang = LocalAppLanguage.current
                     Icon(
                         imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit Event",
+                        contentDescription = lang.pick("Edit Event", "ایونٹ ترمیم کریں", "इवेंट संपादित करें"),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1458,9 +1498,10 @@ private fun UpcomingActivityOccasionCard(
                         .minimumInteractiveComponentSize()
                         .testTag("edit_upcoming_activity_${record.id}")
                 ) {
+                    val lang = LocalAppLanguage.current
                     Icon(
                         imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Edit Entry",
+                        contentDescription = lang.pick("Edit Entry", "اینٹری ترمیم کریں", "एंट्री संपादित करें"),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -1517,6 +1558,7 @@ private fun EmptyUpcomingOccasionsCard(
     onNewEventClick: () -> Unit,
     onShowAllSaved: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
@@ -1538,16 +1580,24 @@ private fun EmptyUpcomingOccasionsCard(
                 modifier = Modifier.size(36.dp)
             )
             Text(
-                text = "No upcoming occasions yet",
+                text = lang.pick("No upcoming occasions yet", "ابھی کوئی آنے والی تقریب نہیں ہے", "अभी कोई आगामी कार्यक्रम नहीं है"),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
             Text(
                 text = if (hasSavedEvents) {
-                    "All saved events are in the past. Tap \"All Saved\" above or add a new event."
+                    lang.pick(
+                        "All saved events are in the past. Tap \"All Saved\" above or add a new event.",
+                        "تمام محفوظ ایونٹس گزر چکے ہیں۔ اوپر \"تمام محفوظ\" دیکھیں یا نیا ایونٹ شامل کریں۔",
+                        "सभी सहेजे गए इवेंट बीत चुके हैं। ऊपर \"सभी सेव\" देखें या नया इवेंट जोड़ें।"
+                    )
                 } else {
-                    "Add a wedding, dinner, birthday, or family gathering to keep it saved offline on your device."
+                    lang.pick(
+                        "Add a wedding, dinner, birthday, or family gathering to keep it saved offline on your device.",
+                        "شادی، دعوت، سالگرہ یا خاندانی تقریب اپنے فون پر آف لائن محفوظ کرنے کے لیے شامل کریں۔",
+                        "शादी, दावत, जन्मदिन या पारिवारिक कार्यक्रम को अपने डिवाइस पर ऑफ़लाइन सहेजने के लिए जोड़ें।"
+                    )
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1564,12 +1614,12 @@ private fun EmptyUpcomingOccasionsCard(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Add Event")
+                    Text(lang.pick("Add Event", "ایونٹ شامل کریں", "इवेंट जोड़ें"))
                 }
                 if (hasSavedEvents) {
                     AssistChip(
                         onClick = onShowAllSaved,
-                        label = { Text("View Past") }
+                        label = { Text(lang.pick("View Past", "گزشتہ دیکھیں", "पिछले देखें")) }
                     )
                 }
             }
@@ -1578,12 +1628,14 @@ private fun EmptyUpcomingOccasionsCard(
 }
 
 @Composable
-private fun ActivitySummaryCard(
+internal fun ActivitySummaryCard(
     record: ActivityRecord,
     categoryColor: Color,
     categoryIcon: ImageVector,
     onClick: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -1631,7 +1683,7 @@ private fun ActivitySummaryCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = buildList {
-                            if (record.fatherName.isNotBlank()) add("ولد: ${record.fatherName}")
+                            if (record.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${record.fatherName}")
                             if (record.address.isNotBlank()) add(record.address)
                         }.joinToString(" • ")
                         if (meta.isNotEmpty()) {
@@ -1677,9 +1729,9 @@ private fun ActivitySummaryCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "تحائف: ${record.homeItems}",
+                        text = "${strings.giftsLabel}: ${record.homeItems}",
                         style = MaterialTheme.typography.bodySmall,
-                        fontFamily = NotoArabicFamily,
+                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -1697,16 +1749,16 @@ private fun ActivitySummaryCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (record.cashAmount > 0L) {
-                        MoneyTagChip(label = "نقد", amount = record.cashAmount, tone = 0)
+                        MoneyTagChip(label = strings.cashLabel, amount = record.cashAmount, tone = 0)
                     }
                     if (record.haarAmount > 0L) {
-                        MoneyTagChip(label = "ہار", amount = record.haarAmount, tone = 1)
+                        MoneyTagChip(label = strings.haarLabel, amount = record.haarAmount, tone = 1)
                     }
                     if (record.salamiAmount > 0L) {
-                        MoneyTagChip(label = "سلامی", amount = record.salamiAmount, tone = 2)
+                        MoneyTagChip(label = strings.salamiLabel, amount = record.salamiAmount, tone = 2)
                     }
                     if (record.neondraAmount > 0L) {
-                        MoneyTagChip(label = "نیوندرا", amount = record.neondraAmount, tone = 3)
+                        MoneyTagChip(label = strings.neondraLabel, amount = record.neondraAmount, tone = 3)
                     }
                 }
             }
@@ -1733,12 +1785,12 @@ private fun ActivitySummaryCard(
                         fontFamily = JakartaSansFamily
                     )
                     if (record.reminderEnabled) {
-                        ReminderStatusBadge(label = "Reminder")
+                        ReminderStatusBadge(label = lang.pick("Reminder", "یاددہانی", "रिमाइंडर"))
                     }
                 }
 
                 Text(
-                    text = "Amount: ${formatNeondraAmount(record.totalAmount)}",
+                    text = "${strings.amountLabel}: ${formatNeondraAmount(record.totalAmount)}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -1771,6 +1823,7 @@ private fun ActivitySummaryCard(
 @Composable
 private fun MoneyTagChip(label: String, amount: Long, tone: Int = 0) {
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
     val (bg, fg) = when (tone % 4) {
         1 -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = if (isDark) 0.72f else 0.75f) to MaterialTheme.colorScheme.onSecondaryContainer
         2 -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = if (isDark) 0.72f else 0.75f) to MaterialTheme.colorScheme.onTertiaryContainer
@@ -1785,7 +1838,7 @@ private fun MoneyTagChip(label: String, amount: Long, tone: Int = 0) {
         Text(
             text = "$label ${formatNeondraAmount(amount)}",
             style = MaterialTheme.typography.labelSmall,
-            fontFamily = NotoArabicFamily,
+            fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
             color = fg,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -1803,6 +1856,8 @@ private fun SameDateEventGroupCard(
 ) {
     var expanded by remember(group.groupKey) { mutableStateOf(true) }
     val isDark = LocalAppDarkTheme.current
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
     val outColor = if (isDark) OutBadgeFgDark else OutBadgeFgLight
     val netPrefix = if (group.netBalance >= 0L) "+" else ""
@@ -1857,7 +1912,7 @@ private fun SameDateEventGroupCard(
                             color = MaterialTheme.colorScheme.primaryContainer
                         ) {
                             Text(
-                                text = "${group.entries.size} ${if (group.entries.size == 1) "entry" else "entries"}",
+                                text = "${group.entries.size} ${if (group.entries.size == 1) lang.pick("entry", "اینٹری", "एंट्री") else lang.pick("entries", "اینٹریاں", "एंट्रियाँ")}",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -1869,7 +1924,11 @@ private fun SameDateEventGroupCard(
                 IconButton(onClick = { expanded = !expanded }) {
                     Icon(
                         imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                        contentDescription = if (expanded) "Collapse event list" else "Expand event list"
+                        contentDescription = if (expanded) {
+                            lang.pick("Collapse event list", "فہرست سمیٹیں", "लिस्ट समेटें")
+                        } else {
+                            lang.pick("Expand event list", "فہرست کھولیں", "लिस्ट खोलें")
+                        }
                     )
                 }
             }
@@ -1889,8 +1948,8 @@ private fun SameDateEventGroupCard(
                     Icon(Icons.Rounded.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "نیوندرا",
-                        fontFamily = NotoArabicFamily,
+                        text = strings.neondraLabel,
+                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                         fontWeight = FontWeight.Bold
                     )
                 }
@@ -1904,7 +1963,7 @@ private fun SameDateEventGroupCard(
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Full Entry", fontWeight = FontWeight.SemiBold)
+                    Text(strings.fullEntry, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
 
@@ -1935,19 +1994,19 @@ private fun SameDateEventGroupCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "In: ${formatNeondraAmount(group.totalIn)}",
+                        text = "${strings.inShortLabel}: ${formatNeondraAmount(group.totalIn)}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = inColor
                     )
                     Text(
-                        text = "Out: ${formatNeondraAmount(group.totalOut)}",
+                        text = "${strings.outShortLabel}: ${formatNeondraAmount(group.totalOut)}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = outColor
                     )
                     Text(
-                        text = "Net: $netPrefix${formatNeondraAmount(group.netBalance)}",
+                        text = "${strings.netLabel}: $netPrefix${formatNeondraAmount(group.netBalance)}",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -2006,7 +2065,7 @@ private fun SameDateEventGroupCard(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         val sub = buildList {
-                                            if (entry.fatherName.isNotBlank()) add("ولد: ${entry.fatherName}")
+                                            if (entry.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${entry.fatherName}")
                                             if (entry.address.isNotBlank()) add(entry.address)
                                         }.joinToString(" • ")
                                         if (sub.isNotEmpty()) {
@@ -2032,7 +2091,7 @@ private fun SameDateEventGroupCard(
                                     CategoryBadge(label = entry.eventType, color = catColor, icon = catIcon)
                                 }
                                 if (entry.reminderEnabled) {
-                                    ReminderStatusBadge(label = "Reminder")
+                                    ReminderStatusBadge(label = lang.pick("Reminder", "یاددہانی", "रिमाइंडर"))
                                 }
                             }
 
@@ -2043,9 +2102,9 @@ private fun SameDateEventGroupCard(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "تحائف: ${entry.homeItems}",
+                                        text = "${strings.giftsLabel}: ${entry.homeItems}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = NotoArabicFamily,
+                                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
                                         color = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
@@ -2062,16 +2121,16 @@ private fun SameDateEventGroupCard(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     if (entry.cashAmount > 0L) {
-                                        MoneyTagChip(label = "نقد", amount = entry.cashAmount, tone = 0)
+                                        MoneyTagChip(label = strings.cashLabel, amount = entry.cashAmount, tone = 0)
                                     }
                                     if (entry.haarAmount > 0L) {
-                                        MoneyTagChip(label = "ہار", amount = entry.haarAmount, tone = 1)
+                                        MoneyTagChip(label = strings.haarLabel, amount = entry.haarAmount, tone = 1)
                                     }
                                     if (entry.salamiAmount > 0L) {
-                                        MoneyTagChip(label = "سلامی", amount = entry.salamiAmount, tone = 2)
+                                        MoneyTagChip(label = strings.salamiLabel, amount = entry.salamiAmount, tone = 2)
                                     }
                                     if (entry.neondraAmount > 0L) {
-                                        MoneyTagChip(label = "نیوندرا", amount = entry.neondraAmount, tone = 3)
+                                        MoneyTagChip(label = strings.neondraLabel, amount = entry.neondraAmount, tone = 3)
                                     }
                                 }
                             }
@@ -2098,7 +2157,7 @@ private fun SameDateEventGroupCard(
                                     }
                                 }
                                 Text(
-                                    text = "Amount: ${formatNeondraAmount(entry.totalAmount)}",
+                                    text = "${strings.amountLabel}: ${formatNeondraAmount(entry.totalAmount)}",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -2117,6 +2176,8 @@ private fun EmptyEventListsCard(
     onQuickNeondraClick: () -> Unit,
     onAddClick: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
+    val strings = LocalAppStrings.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -2140,7 +2201,7 @@ private fun EmptyEventListsCard(
                 modifier = Modifier.size(44.dp)
             )
             Text(
-                text = "No Event Lists Yet",
+                text = lang.pick("No Event Lists Yet", "ابھی کوئی ایونٹ لسٹ نہیں ہے", "अभी कोई इवेंट लिस्ट नहीं है"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -2154,14 +2215,18 @@ private fun EmptyEventListsCard(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("نیوندرا", fontFamily = NotoArabicFamily, fontWeight = FontWeight.Bold)
+                    Text(
+                        strings.neondraLabel,
+                        fontFamily = if (lang == AppLanguage.URDU) NotoArabicFamily else null,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
                 OutlinedButton(
                     onClick = onAddClick,
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("Full Entry")
+                    Text(strings.fullEntry)
                 }
             }
         }
@@ -2169,10 +2234,11 @@ private fun EmptyEventListsCard(
 }
 
 @Composable
-private fun EmptyLedgerState(
+internal fun EmptyLedgerState(
     hasAnyData: Boolean,
     onAddClick: () -> Unit
 ) {
+    val lang = LocalAppLanguage.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -2196,7 +2262,11 @@ private fun EmptyLedgerState(
                 modifier = Modifier.size(48.dp)
             )
             Text(
-                text = if (hasAnyData) "No matching entries found" else "No ledger entries yet",
+                text = if (hasAnyData) {
+                    lang.pick("No matching entries found", "کوئی مماثل اینٹری نہیں ملی", "कोई मिलती-जुलती एंट्री नहीं मिली")
+                } else {
+                    lang.pick("No ledger entries yet", "ابھی کوئی اینٹری درج نہیں ہے", "अभी कोई एंट्री दर्ज नहीं है")
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
@@ -2220,7 +2290,7 @@ private fun EmptyLedgerState(
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Add First Entry",
+                            text = lang.pick("Add First Entry", "پہلی اینٹری شامل کریں", "पहली एंट्री जोड़ें"),
                             style = MaterialTheme.typography.labelLarge,
                             color = MaterialTheme.colorScheme.onPrimary
                         )

@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Backspace
-import androidx.compose.material.icons.rounded.Fingerprint
+import com.example.ui.icons.automirrored.rounded.Backspace
+import com.example.ui.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -70,9 +70,9 @@ fun AppLockScreen(
     val triggerBiometric: () -> Unit = {
         AppLockManager.showBiometricPrompt(
             context = context,
-            title = if (lang == AppLanguage.URDU) "ایپ ان لاک کریں" else "Unlock Family Events",
-            subtitle = if (lang == AppLanguage.URDU) "اپنا فنگرپرنٹ استعمال کریں" else "Verify with your fingerprint or face",
-            negativeButtonText = if (lang == AppLanguage.URDU) "پِن استعمال کریں" else "Use PIN",
+            title = lang.pick("Unlock Family Events", "ایپ ان لاک کریں", "फ़ैमिली इवेंट्स अनलॉक करें"),
+            subtitle = lang.pick("Verify with your fingerprint or face", "اپنا فنگرپرنٹ استعمال کریں", "फ़िंगरप्रिंट या फ़ेस से सत्यापित करें"),
+            negativeButtonText = lang.pick("Use PIN", "پِن استعمال کریں", "पिन उपयोग करें"),
             onSuccess = onUnlocked,
             onError = { msg -> errorText = msg }
         )
@@ -92,7 +92,7 @@ fun AppLockScreen(
         if (next.length >= 4 && onVerifyPin(next)) {
             onUnlocked()
         } else if (next.length == 6) {
-            errorText = if (lang == AppLanguage.URDU) "غلط پِن، دوبارہ کوشش کریں" else "Incorrect PIN, try again"
+            errorText = lang.pick("Incorrect PIN, try again", "غلط پِن، دوبارہ کوشش کریں", "गलत पिन, पुनः प्रयास करें")
             pinInput = ""
         }
     }
@@ -134,13 +134,13 @@ fun AppLockScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(
-                        text = if (lang == AppLanguage.URDU) "ایپ لاک ہے" else "Family Events Locked",
+                        text = lang.pick("Family Events Locked", "ایپ لاک ہے", "ऐप लॉक है"),
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = if (lang == AppLanguage.URDU) "کھولنے کے لیے اپنا پِن درج کریں" else "Enter your PIN to continue",
+                        text = lang.pick("Enter your PIN to continue", "کھولنے کے لیے اپنا پِن درج کریں", "खोलने के लिए अपना पिन दर्ज करें"),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -239,7 +239,7 @@ fun AppLockScreen(
                             if (onVerifyPin(pinInput)) {
                                 onUnlocked()
                             } else {
-                                errorText = if (lang == AppLanguage.URDU) "غلط پِن" else "Incorrect PIN"
+                                errorText = lang.pick("Incorrect PIN", "غلط پِن", "गलत पिन")
                                 pinInput = ""
                             }
                         },
@@ -248,7 +248,7 @@ fun AppLockScreen(
                             .fillMaxWidth()
                             .height(48.dp)
                     ) {
-                        Text(if (lang == AppLanguage.URDU) "ان لاک کریں" else "Unlock")
+                        Text(lang.pick("Unlock", "ان لاک کریں", "अनलॉक करें"))
                     }
                 }
 
@@ -267,7 +267,7 @@ fun AppLockScreen(
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.size(8.dp))
-                        Text(if (lang == AppLanguage.URDU) "فنگرپرنٹ سے کھولیں" else "Unlock with Fingerprint")
+                        Text(lang.pick("Unlock with Fingerprint", "فنگرپرنٹ سے کھولیں", "फ़िंगरप्रिंट से अनलॉक करें"))
                     }
                 }
             }
@@ -339,11 +339,10 @@ fun SetPinDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = when {
-                    isChangingExisting && lang == AppLanguage.URDU -> "نیا پِن سیٹ کریں"
-                    isChangingExisting -> "Change App PIN"
-                    lang == AppLanguage.URDU -> "ایپ لاک پِن سیٹ کریں"
-                    else -> "Set App Lock PIN"
+                text = if (isChangingExisting) {
+                    lang.pick("Change App PIN", "نیا پِن سیٹ کریں", "नया पिन सेट करें")
+                } else {
+                    lang.pick("Set App Lock PIN", "ایپ لاک پِن سیٹ کریں", "ऐप लॉक पिन सेट करें")
                 },
                 fontWeight = FontWeight.Bold
             )
@@ -351,11 +350,11 @@ fun SetPinDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = if (lang == AppLanguage.URDU) {
-                        "4 سے 6 ہندسوں کا پِن درج کریں"
-                    } else {
-                        "Choose a 4 to 6 digit numeric PIN."
-                    },
+                    text = lang.pick(
+                        "Choose a 4 to 6 digit numeric PIN.",
+                        "4 سے 6 ہندسوں کا پِن درج کریں",
+                        "4 से 6 अंकों का पिन चुनें।"
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -365,7 +364,7 @@ fun SetPinDialog(
                         pin = it.filter(Char::isDigit).take(6)
                         error = null
                     },
-                    label = { Text(if (lang == AppLanguage.URDU) "پِن (4-6 ہندسے)" else "PIN (4-6 digits)") },
+                    label = { Text(lang.pick("PIN (4-6 digits)", "پِن (4-6 ہندسے)", "पिन (4-6 अंक)")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -379,7 +378,7 @@ fun SetPinDialog(
                         confirmPin = it.filter(Char::isDigit).take(6)
                         error = null
                     },
-                    label = { Text(if (lang == AppLanguage.URDU) "پِن کی تصدیق کریں" else "Confirm PIN") },
+                    label = { Text(lang.pick("Confirm PIN", "پِن کی تصدیق کریں", "पिन की पुष्टि करें")) },
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                     singleLine = true,
@@ -401,22 +400,30 @@ fun SetPinDialog(
                 onClick = {
                     when {
                         pin.length !in 4..6 -> {
-                            error = if (lang == AppLanguage.URDU) "پِن 4 سے 6 ہندسوں کا ہونا چاہیے" else "PIN must be 4 to 6 digits."
+                            error = lang.pick(
+                                "PIN must be 4 to 6 digits.",
+                                "پِن 4 سے 6 ہندسوں کا ہونا چاہیے",
+                                "पिन 4 से 6 अंकों का होना चाहिए।"
+                            )
                         }
                         pin != confirmPin -> {
-                            error = if (lang == AppLanguage.URDU) "دونوں پِن ایک جیسے نہیں ہیں" else "PINs do not match."
+                            error = lang.pick(
+                                "PINs do not match.",
+                                "دونوں پِن ایک جیسے نہیں ہیں",
+                                "दोनों पिन मेल नहीं खाते।"
+                            )
                         }
                         else -> onConfirmPin(pin)
                     }
                 },
                 modifier = Modifier.testTag("confirm_set_pin_button")
             ) {
-                Text(if (lang == AppLanguage.URDU) "محفوظ کریں" else "Save PIN")
+                Text(lang.pick("Save PIN", "محفوظ کریں", "पिन सेव करें"))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
+                Text(lang.pick("Cancel", "منسوخ", "रद्द करें"))
             }
         }
     )
