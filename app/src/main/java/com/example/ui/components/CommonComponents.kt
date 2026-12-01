@@ -62,6 +62,7 @@ import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.OutBadgeBgDark
 import com.example.ui.theme.OutBadgeBgLight
 import com.example.ui.theme.OutBadgeFgDark
@@ -243,6 +244,7 @@ fun HeroLedgerSummaryCard(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val strings = LocalAppStrings.current
     val gradient = Brush.linearGradient(
         colors = if (isDark) {
             listOf(HeroDarkStart, HeroDarkMid, HeroDarkEnd)
@@ -270,7 +272,7 @@ fun HeroLedgerSummaryCard(
             ) {
                 Column {
                     Text(
-                        text = "Net Balance (In - Out)",
+                        text = strings.netBalanceLabel,
                         style = MaterialTheme.typography.labelLarge,
                         color = Color.White.copy(alpha = 0.88f)
                     )
@@ -298,7 +300,7 @@ fun HeroLedgerSummaryCard(
                             fontFamily = JakartaSansFamily
                         )
                         Text(
-                            text = "Entries",
+                            text = strings.entriesLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.88f)
                         )
@@ -313,25 +315,25 @@ fun HeroLedgerSummaryCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 SummaryStatColumn(
-                    label = "Total In",
+                    label = strings.totalInLabel,
                     value = formatNeondraAmount(summary.totalIn),
                     valueColor = inValueColor,
                     modifier = Modifier.weight(1f)
                 )
                 SummaryStatColumn(
-                    label = "Total Out",
+                    label = strings.totalOutLabel,
                     value = formatNeondraAmount(summary.totalOut),
                     valueColor = outValueColor,
                     modifier = Modifier.weight(1f)
                 )
                 SummaryStatColumn(
-                    label = "Families",
+                    label = strings.familiesLabel,
                     value = "${summary.totalFamiliesCount}",
                     valueColor = familyValueColor,
                     modifier = Modifier.weight(0.7f)
                 )
                 SummaryStatColumn(
-                    label = "Reminders",
+                    label = strings.remindersLabel,
                     value = "${summary.activeRemindersCount}",
                     valueColor = reminderValueColor,
                     modifier = Modifier.weight(0.75f)

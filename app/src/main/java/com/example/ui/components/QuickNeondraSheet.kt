@@ -27,16 +27,19 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -57,6 +60,7 @@ import com.example.data.DropdownCatalog
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 
 private val QUICK_NEONDRA_EVENT_TYPES = listOf("شادی", "نکاح", "عقیقہ", "سالگرہ")
@@ -78,7 +82,8 @@ fun QuickNeondraSheet(
         eventType: String,
         eventDetail: String,
         amount: Long,
-        direction: ActivityDirection
+        direction: ActivityDirection,
+        keepOpenForNext: Boolean
     ) -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -122,11 +127,13 @@ fun QuickNeondraContent(
         eventType: String,
         eventDetail: String,
         amount: Long,
-        direction: ActivityDirection
+        direction: ActivityDirection,
+        keepOpenForNext: Boolean
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalAppDarkTheme.current
+    val strings = LocalAppStrings.current
     var name by remember(prefilledFamily) { mutableStateOf(prefilledFamily?.name.orEmpty()) }
     var fatherName by remember(prefilledFamily) { mutableStateOf(prefilledFamily?.fatherName.orEmpty()) }
     var address by remember(prefilledFamily) { mutableStateOf(prefilledFamily?.address.orEmpty()) }
@@ -212,6 +219,29 @@ fun QuickNeondraContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+            val launchVoiceQuickFill = rememberVoiceInputLauncher(
+                prompt = "Speak name and amount (e.g. Ali Ahmad 5000)",
+                onResult = { spoken ->
+                    val parsed = parseVoiceQuickEntry(spoken)
+                    if (parsed.namePart.isNotBlank()) {
+                        name = parsed.namePart.take(100)
+                    }
+                    if (parsed.amount != null && parsed.amount > 0L) {
+                        amountText = parsed.amount.toString()
+                    }
+                    validationError = null
+                }
+            )
+            IconButton(
+                onClick = launchVoiceQuickFill,
+                modifier = Modifier.testTag("quick_neondra_voice_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = strings.voiceInputHint,
+                    tint = MaterialTheme.colorScheme.primary
+                )
             }
             IconButton(
                 onClick = onDismiss,
@@ -391,6 +421,13 @@ fun QuickNeondraContent(
             }
         }
 
+        val launchVoiceEventDetail = rememberVoiceInputLauncher(
+            prompt = strings.voiceInputHint,
+            onResult = { spoken ->
+                eventDetail = spoken.take(200)
+                if (validationError != null) validationError = null
+            }
+        )
         OutlinedTextField(
             value = eventDetail,
             onValueChange = {
@@ -400,6 +437,15 @@ fun QuickNeondraContent(
             label = { Text("Event Name") },
             placeholder = { Text("e.g. Ali Raza Wedding") },
             leadingIcon = { Icon(Icons.Rounded.Description, contentDescription = null) },
+            trailingIcon = {
+                IconButton(onClick = launchVoiceEventDetail) {
+                    Icon(
+                        imageVector = Icons.Rounded.Mic,
+                        contentDescription = strings.voiceInputHint,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
             minLines = 1,
             maxLines = 2,
             shape = RoundedCornerShape(14.dp),
@@ -515,38 +561,47 @@ fun QuickNeondraContent(
 
         Spacer(modifier = Modifier.height(2.dp))
 
-        Button(
-            onClick = {
-                val cleanName = name.trim()
-                val cleanFather = fatherName.trim()
-                val cleanAddress = address.trim()
-                val cleanDetail = eventDetail.trim()
-                val amount = amountText.toLongOrNull() ?: 0L
+        fun submitEntry(keepOpenForNext: Boolean) {
+            val cleanName = name.trim()
+            val cleanFather = fatherName.trim()
+            val cleanAddress = address.trim()
+            val cleanDetail = eventDetail.trim()
+            val amount = amountText.toLongOrNull() ?: 0L
 
-                when {
-                    cleanName.isEmpty() -> validationError = "Please enter Name."
-                    cleanFather.isEmpty() -> validationError = "Please enter Father's Name."
-                    cleanAddress.isEmpty() -> validationError = "Please enter Address."
-                    amount <= 0L -> validationError = "Please enter a valid نیوندرا amount."
-                    else -> {
-                        validationError = null
-                        onSaveNeondra(
-                            cleanName,
-                            cleanFather,
-                            cleanAddress,
-                            eventType,
-                            cleanDetail,
-                            amount,
-                            direction
-                        )
+            when {
+                cleanName.isEmpty() -> validationError = "Please enter Name."
+                cleanFather.isEmpty() -> validationError = "Please enter Father's Name."
+                cleanAddress.isEmpty() -> validationError = "Please enter Address."
+                amount <= 0L -> validationError = "Please enter a valid نیوندرا amount."
+                else -> {
+                    validationError = null
+                    onSaveNeondra(
+                        cleanName,
+                        cleanFather,
+                        cleanAddress,
+                        eventType,
+                        cleanDetail,
+                        amount,
+                        direction,
+                        keepOpenForNext
+                    )
+                    if (keepOpenForNext) {
+                        name = ""
+                        fatherName = ""
+                        address = ""
+                        amountText = ""
                     }
                 }
-            },
+            }
+        }
+
+        Button(
+            onClick = { submitEntry(keepOpenForNext = false) },
             enabled = !isSaving,
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(54.dp)
+                .height(52.dp)
                 .testTag("save_quick_neondra_button")
         ) {
             if (isSaving) {
@@ -563,6 +618,22 @@ fun QuickNeondraContent(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+
+        OutlinedButton(
+            onClick = { submitEntry(keepOpenForNext = true) },
+            enabled = !isSaving,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("save_and_next_quick_neondra_button")
+        ) {
+            Text(
+                text = strings.saveAndNext,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 }

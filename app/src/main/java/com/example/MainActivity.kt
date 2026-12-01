@@ -23,10 +23,12 @@ import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.Groups
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.ReceiptLong
 import androidx.compose.material.icons.rounded.Book
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.ReceiptLong
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -34,13 +36,17 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,10 +55,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -77,20 +85,27 @@ import com.example.reminders.ReminderReceiver
 import com.example.ui.components.QuickNeondraSheet
 import com.example.ui.screens.ActivityDetailScreen
 import com.example.ui.screens.ActivityEditorScreen
+import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.CategoriesScreen
+import com.example.ui.screens.DuesScreen
 import com.example.ui.screens.FamiliesScreen
 import com.example.ui.screens.LedgerScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.WorldScreen
 import com.example.ui.screens.WorldWebViewHolder
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.theme.ThemePreferences
+import com.example.ui.theme.stringsForLanguage
+import com.example.ui.viewmodel.DuesViewModel
 import com.example.ui.viewmodel.LedgerViewModel
 
 const val ROUTE_LEDGER = "ledger"
 const val ROUTE_FAMILIES = "families"
 const val ROUTE_WORLD = "world"
+const val ROUTE_DUES = "dues"
 const val ROUTE_REMINDERS = "reminders"
 const val ROUTE_DETAIL = "detail"
 const val ROUTE_EDITOR = "editor"
@@ -105,6 +120,7 @@ private enum class TopTab(
     LEDGER(ROUTE_LEDGER, R.string.nav_ledger, Icons.Rounded.Book, Icons.Outlined.Book),
     FAMILIES(ROUTE_FAMILIES, R.string.nav_families, Icons.Rounded.Groups, Icons.Outlined.Groups),
     WORLD(ROUTE_WORLD, R.string.nav_world, Icons.Rounded.Public, Icons.Outlined.Public),
+    DUES(ROUTE_DUES, R.string.nav_dues, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
     REMINDERS(ROUTE_REMINDERS, R.string.nav_reminders, Icons.Rounded.Notifications, Icons.Outlined.Notifications)
 }
 
@@ -145,19 +161,58 @@ class MainActivity : ComponentActivity() {
             }
             val storedDarkMode by viewModel.isDarkMode.collectAsStateWithLifecycle()
             val activeDarkMode = storedDarkMode ?: initialDark
+            val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+            val appStrings = remember(appLanguage) { stringsForLanguage(appLanguage) }
+            val appLockEnabled by viewModel.appLockEnabled.collectAsStateWithLifecycle()
+            val biometricEnabled by viewModel.biometricUnlockEnabled.collectAsStateWithLifecycle()
+            val isAppLocked by viewModel.isAppLocked.collectAsStateWithLifecycle()
 
-            MyApplicationTheme(darkTheme = activeDarkMode) {
-                var showSplash by rememberSaveable { mutableStateOf(true) }
-                Box(modifier = Modifier.fillMaxSize()) {
-                    OccasionDiaryAppShell(
-                        viewModel = viewModel,
-                        isDarkMode = activeDarkMode
-                    )
-                    AnimatedVisibility(
-                        visible = showSplash,
-                        exit = fadeOut()
-                    ) {
-                        SplashScreen(onFinished = { showSplash = false })
+            val lifecycleOwner = LocalLifecycleOwner.current
+            var lastStoppedAtMillis by remember { mutableLongStateOf(0L) }
+            DisposableEffect(lifecycleOwner, appLockEnabled) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_STOP -> {
+                            lastStoppedAtMillis = System.currentTimeMillis()
+                        }
+                        Lifecycle.Event.ON_START -> {
+                            if (appLockEnabled && lastStoppedAtMillis > 0L &&
+                                System.currentTimeMillis() - lastStoppedAtMillis >= 20_000L
+                            ) {
+                                viewModel.lockAppIfEnabled()
+                            }
+                        }
+                        else -> Unit
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
+
+            CompositionLocalProvider(
+                LocalAppLanguage provides appLanguage,
+                LocalAppStrings provides appStrings
+            ) {
+                MyApplicationTheme(darkTheme = activeDarkMode) {
+                    var showSplash by rememberSaveable { mutableStateOf(true) }
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        OccasionDiaryAppShell(
+                            viewModel = viewModel,
+                            isDarkMode = activeDarkMode
+                        )
+                        if (appLockEnabled && isAppLocked && !showSplash) {
+                            AppLockScreen(
+                                biometricEnabled = biometricEnabled,
+                                onVerifyPin = { pin -> viewModel.verifyPin(context, pin) },
+                                onUnlocked = { viewModel.unlockApp() }
+                            )
+                        }
+                        AnimatedVisibility(
+                            visible = showSplash,
+                            exit = fadeOut()
+                        ) {
+                            SplashScreen(onFinished = { showSplash = false })
+                        }
                     }
                 }
             }
@@ -219,10 +274,32 @@ fun OccasionDiaryAppShell(
         }
     }
 
+    val strings = LocalAppStrings.current
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val appLockEnabled by viewModel.appLockEnabled.collectAsStateWithLifecycle()
+    val hasAppPin by viewModel.hasAppPin.collectAsStateWithLifecycle()
+    val biometricUnlockEnabled by viewModel.biometricUnlockEnabled.collectAsStateWithLifecycle()
+    val trashItems by viewModel.trashItems.collectAsStateWithLifecycle()
+    val lastUndoTrashId by viewModel.lastUndoTrashId.collectAsStateWithLifecycle()
+
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(actionMessage) {
+    LaunchedEffect(actionMessage, lastUndoTrashId) {
         val msg = actionMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(msg)
+        val undoId = lastUndoTrashId
+        if (undoId != null) {
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = strings.undoLabel,
+                duration = SnackbarDuration.Long
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.restoreTrashedItem(context, undoId)
+            } else {
+                viewModel.clearUndoTrashId()
+            }
+        } else {
+            snackbarHostState.showSnackbar(msg)
+        }
         viewModel.clearActionMessage()
     }
 
@@ -274,7 +351,7 @@ fun OccasionDiaryAppShell(
                 prefilledQuickNeondraEventName = null
                 prefilledQuickNeondraEventType = null
             },
-            onSaveNeondra = { name, fatherName, address, eventType, eventDetail, amount, direction ->
+            onSaveNeondra = { name, fatherName, address, eventType, eventDetail, amount, direction, keepOpenForNext ->
                 viewModel.saveQuickNeondra(
                     context = context,
                     name = name,
@@ -286,11 +363,13 @@ fun OccasionDiaryAppShell(
                     direction = direction,
                     eventDateMillis = prefilledQuickNeondraEventDate ?: System.currentTimeMillis()
                 ) {
-                    showQuickNeondraSheet = false
-                    prefilledQuickNeondraFamily = null
-                    prefilledQuickNeondraEventDate = null
-                    prefilledQuickNeondraEventName = null
-                    prefilledQuickNeondraEventType = null
+                    if (!keepOpenForNext) {
+                        showQuickNeondraSheet = false
+                        prefilledQuickNeondraFamily = null
+                        prefilledQuickNeondraEventDate = null
+                        prefilledQuickNeondraEventName = null
+                        prefilledQuickNeondraEventType = null
+                    }
                 }
             }
         )
@@ -313,6 +392,13 @@ fun OccasionDiaryAppShell(
                     ) {
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
+                            val tabLabel = when (tab) {
+                                TopTab.LEDGER -> strings.navEvents
+                                TopTab.FAMILIES -> strings.navFamilies
+                                TopTab.WORLD -> strings.navWorld
+                                TopTab.DUES -> strings.navDues
+                                TopTab.REMINDERS -> strings.navSettings
+                            }
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
@@ -327,12 +413,12 @@ fun OccasionDiaryAppShell(
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
+                                        contentDescription = tabLabel
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = stringResource(tab.labelRes),
+                                        text = tabLabel,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -353,6 +439,13 @@ fun OccasionDiaryAppShell(
                     NavigationRail {
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
+                            val tabLabel = when (tab) {
+                                TopTab.LEDGER -> strings.navEvents
+                                TopTab.FAMILIES -> strings.navFamilies
+                                TopTab.WORLD -> strings.navWorld
+                                TopTab.DUES -> strings.navDues
+                                TopTab.REMINDERS -> strings.navSettings
+                            }
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = {
@@ -367,12 +460,12 @@ fun OccasionDiaryAppShell(
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                        contentDescription = stringResource(tab.labelRes)
+                                        contentDescription = tabLabel
                                     )
                                 },
                                 label = {
                                     Text(
-                                        text = stringResource(tab.labelRes),
+                                        text = tabLabel,
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -538,6 +631,32 @@ fun OccasionDiaryAppShell(
                         )
                     }
 
+                    composable(ROUTE_DUES) {
+                        val duesViewModel: DuesViewModel = viewModel()
+                        LaunchedEffect(Unit) {
+                            duesViewModel.init(context)
+                        }
+                        val duesUiState by duesViewModel.uiState.collectAsStateWithLifecycle()
+                        DuesScreen(
+                            uiState = duesUiState,
+                            onSearchQueryChange = duesViewModel::setSearchQuery,
+                            onBalanceFilterChange = duesViewModel::setBalanceFilter,
+                            onSortOrderChange = duesViewModel::setSortOrder,
+                            onSaveAccount = { accountId, name, phone, note ->
+                                duesViewModel.saveAccount(context, accountId, name, phone, note)
+                            },
+                            onDeleteAccount = { accountId ->
+                                duesViewModel.deleteAccount(context, accountId)
+                            },
+                            onSaveTransaction = { txId, accountId, type, amount, note, dateMillis ->
+                                duesViewModel.saveTransaction(context, txId, accountId, type, amount, note, dateMillis)
+                            },
+                            onDeleteTransaction = { txId ->
+                                duesViewModel.deleteTransaction(context, txId)
+                            }
+                        )
+                    }
+
                     composable(ROUTE_REMINDERS) {
                         RemindersScreen(
                             state = dashboardState,
@@ -546,6 +665,35 @@ fun OccasionDiaryAppShell(
                             isDarkMode = isDarkMode,
                             onToggleDarkMode = { enabled ->
                                 viewModel.setDarkMode(context, enabled)
+                            },
+                            appLanguage = appLanguage,
+                            onSelectAppLanguage = { lang ->
+                                viewModel.setAppLanguage(context, lang)
+                            },
+                            appLockEnabled = appLockEnabled,
+                            hasAppPin = hasAppPin,
+                            biometricUnlockEnabled = biometricUnlockEnabled,
+                            onEnableAppLockWithPin = { pin ->
+                                viewModel.enableAppLockWithPin(context, pin)
+                            },
+                            onToggleAppLock = { enabled ->
+                                viewModel.toggleAppLock(context, enabled)
+                            },
+                            onToggleBiometricUnlock = { enabled ->
+                                viewModel.setBiometricUnlockEnabled(context, enabled)
+                            },
+                            onLockAppNow = {
+                                viewModel.lockAppIfEnabled()
+                            },
+                            trashItems = trashItems,
+                            onRestoreTrashItem = { trashId ->
+                                viewModel.restoreTrashedItem(context, trashId)
+                            },
+                            onDeleteTrashItemForever = { trashId ->
+                                viewModel.permanentlyDeleteTrashedItem(context, trashId)
+                            },
+                            onEmptyTrash = {
+                                viewModel.emptyTrash(context)
                             },
                             onExportBackupClick = {
                                 exportBackupLauncher.launch(LocalBackupManager.DEFAULT_BACKUP_FILE_NAME)
@@ -682,10 +830,12 @@ fun OccasionDiaryAppShell(
                                     previousName = null
                                 )
                             },
-                            onSave = { record, _ ->
+                            onSave = { record, _, keepOpenForNext ->
                                 viewModel.saveActivity(context, record) { saved ->
                                     selectedActivityId = saved.id
-                                    navController.popBackStack()
+                                    if (!keepOpenForNext) {
+                                        navController.popBackStack()
+                                    }
                                 }
                             }
                         )

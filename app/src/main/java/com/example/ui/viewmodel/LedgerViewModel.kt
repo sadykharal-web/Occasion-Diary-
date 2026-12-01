@@ -25,10 +25,16 @@ import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.data.LedgerRepository
 import com.example.data.LedgerSummary
+import com.example.data.TrashStorage
+import com.example.data.TrashedItem
+import com.example.data.TrashedItemType
 import com.example.data.UiState
 import com.example.drive.LocalBackupManager
 import com.example.drive.LocalBackupStatus
 import com.example.reminders.ReminderScheduler
+import com.example.security.AppLockManager
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.AppLanguagePreferences
 import com.example.ui.theme.ThemePreferences
 import androidx.credentials.CredentialManager
 import com.google.firebase.Firebase
@@ -109,6 +115,27 @@ class LedgerViewModel(
 
     private val _isDarkMode = MutableStateFlow<Boolean?>(null)
     val isDarkMode: StateFlow<Boolean?> = _isDarkMode.asStateFlow()
+
+    private val _appLanguage = MutableStateFlow(AppLanguage.ENGLISH)
+    val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
+
+    private val _appLockEnabled = MutableStateFlow(false)
+    val appLockEnabled: StateFlow<Boolean> = _appLockEnabled.asStateFlow()
+
+    private val _hasAppPin = MutableStateFlow(false)
+    val hasAppPin: StateFlow<Boolean> = _hasAppPin.asStateFlow()
+
+    private val _biometricUnlockEnabled = MutableStateFlow(true)
+    val biometricUnlockEnabled: StateFlow<Boolean> = _biometricUnlockEnabled.asStateFlow()
+
+    private val _isAppLocked = MutableStateFlow(false)
+    val isAppLocked: StateFlow<Boolean> = _isAppLocked.asStateFlow()
+
+    private val _trashItems = MutableStateFlow<List<TrashedItem>>(emptyList())
+    val trashItems: StateFlow<List<TrashedItem>> = _trashItems.asStateFlow()
+
+    private val _lastUndoTrashId = MutableStateFlow<String?>(null)
+    val lastUndoTrashId: StateFlow<String?> = _lastUndoTrashId.asStateFlow()
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
@@ -716,11 +743,147 @@ class LedgerViewModel(
         if (_isDarkMode.value == null) {
             _isDarkMode.value = ThemePreferences.isDarkMode(context, systemDark)
         }
+        _appLanguage.value = AppLanguagePreferences.getLanguage(context)
+        val lockEnabled = AppLockManager.isLockEnabled(context)
+        _appLockEnabled.value = lockEnabled
+        _hasAppPin.value = AppLockManager.hasPin(context)
+        _biometricUnlockEnabled.value = AppLockManager.isBiometricEnabled(context)
+        if (lockEnabled) {
+            _isAppLocked.value = true
+        }
+        _trashItems.value = TrashStorage.loadValidItems(context)
     }
 
     fun setDarkMode(context: Context, enabled: Boolean) {
         ThemePreferences.setDarkMode(context, enabled)
         _isDarkMode.value = enabled
+    }
+
+    fun setAppLanguage(context: Context, language: AppLanguage) {
+        AppLanguagePreferences.setLanguage(context, language)
+        _appLanguage.value = language
+    }
+
+    fun enableAppLockWithPin(context: Context, pin: String) {
+        AppLockManager.setPinAndEnableLock(context, pin, enableLock = true)
+        _hasAppPin.value = true
+        _appLockEnabled.value = true
+        _isAppLocked.value = false
+        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
+            "ایپ لاک فعال ہو گیا ہے"
+        } else {
+            "App Lock enabled."
+        }
+    }
+
+    fun toggleAppLock(context: Context, enabled: Boolean) {
+        AppLockManager.setLockEnabled(context, enabled)
+        _appLockEnabled.value = AppLockManager.isLockEnabled(context)
+        if (!enabled) {
+            _isAppLocked.value = false
+        }
+    }
+
+    fun setBiometricUnlockEnabled(context: Context, enabled: Boolean) {
+        AppLockManager.setBiometricEnabled(context, enabled)
+        _biometricUnlockEnabled.value = enabled
+    }
+
+    fun verifyPin(context: Context, pin: String): Boolean {
+        return AppLockManager.verifyPin(context, pin)
+    }
+
+    fun unlockApp() {
+        _isAppLocked.value = false
+    }
+
+    fun lockAppIfEnabled() {
+        if (_appLockEnabled.value) {
+            _isAppLocked.value = true
+        }
+    }
+
+    fun clearUndoTrashId() {
+        _lastUndoTrashId.value = null
+    }
+
+    fun restoreTrashedItem(context: Context, trashId: String) {
+        val target = _trashItems.value.firstOrNull { it.trashId == trashId } ?: return
+        viewModelScope.launch {
+            _isSaving.value = true
+            val currentData = (dashboardState.value as? UiState.Success)?.data
+            val workingFamilies = (currentData?.families ?: emptyList()).toMutableList()
+            val workingActivities = (currentData?.activities ?: emptyList()).toMutableList()
+
+            target.families.forEach { fam ->
+                val savedFam = repository.saveFamilyAndSyncActivities(
+                    profile = fam,
+                    existingFamilies = workingFamilies,
+                    existingActivities = workingActivities
+                ).getOrNull()
+                if (savedFam != null) {
+                    workingFamilies.removeAll { it.id == savedFam.id }
+                    workingFamilies.add(savedFam)
+                    launchAutoSyncBlock { it.upsertFamily(savedFam) }
+                }
+            }
+
+            target.activities.forEach { act ->
+                val savedAct = repository.saveActivityAndSyncFamily(
+                    record = act,
+                    existingFamilies = workingFamilies,
+                    existingActivities = workingActivities
+                ).getOrNull()
+                if (savedAct != null) {
+                    workingActivities.removeAll { it.id == savedAct.id }
+                    workingActivities.add(savedAct)
+                    if (savedAct.reminderEnabled) {
+                        ReminderScheduler.scheduleReminder(context.applicationContext, savedAct)
+                    }
+                    launchAutoSyncBlock { it.upsertActivity(savedAct) }
+                }
+            }
+
+            target.events.forEach { evt ->
+                val savedEvt = repository.saveEvent(evt).getOrNull()
+                if (savedEvt != null) {
+                    launchAutoSyncBlock { it.upsertEvent(savedEvt) }
+                }
+            }
+
+            _trashItems.value = TrashStorage.removeItem(context, trashId)
+            if (_lastUndoTrashId.value == trashId) {
+                _lastUndoTrashId.value = null
+            }
+            _isSaving.value = false
+            _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
+                "\"${target.title}\" کامیابی سے بحال کر دیا گیا"
+            } else {
+                "Restored \"${target.title}\" from Trash."
+            }
+        }
+    }
+
+    fun permanentlyDeleteTrashedItem(context: Context, trashId: String) {
+        _trashItems.value = TrashStorage.removeItem(context, trashId)
+        if (_lastUndoTrashId.value == trashId) {
+            _lastUndoTrashId.value = null
+        }
+        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
+            "آئٹم مستقل طور پر حذف ہو گیا"
+        } else {
+            "Item permanently deleted."
+        }
+    }
+
+    fun emptyTrash(context: Context) {
+        _trashItems.value = TrashStorage.clearAll(context)
+        _lastUndoTrashId.value = null
+        _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
+            "ریسائیکل بن خالی کر دیا گیا"
+        } else {
+            "Trash emptied."
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -847,13 +1010,31 @@ class LedgerViewModel(
         eventIds: List<String>
     ) {
         viewModelScope.launch {
+            val currentData = (dashboardState.value as? UiState.Success)?.data
+            val deletedActs = currentData?.activities?.filter { it.id in activityIds }.orEmpty()
+            val deletedEvts = currentData?.events?.filter { it.id in eventIds }.orEmpty()
+            val trashTitle = deletedActs.firstOrNull()?.eventDetail?.ifBlank { deletedActs.firstOrNull()?.eventType.orEmpty() }
+                ?: deletedEvts.firstOrNull()?.title
+                ?: "Event"
+
             repository.deleteEventGroup(activityIds = activityIds, eventIds = eventIds)
                 .onSuccess {
+                    if (deletedActs.isNotEmpty() || deletedEvts.isNotEmpty()) {
+                        val trashed = TrashedItem(
+                            itemType = TrashedItemType.EVENT_GROUP,
+                            title = trashTitle,
+                            subtitle = "${deletedActs.size} entries, ${deletedEvts.size} calendar events",
+                            activities = deletedActs,
+                            events = deletedEvts
+                        )
+                        _trashItems.value = TrashStorage.addItem(context, trashed)
+                        _lastUndoTrashId.value = trashed.trashId
+                    }
                     activityIds.forEach { actId ->
                         ReminderScheduler.cancelReminder(context.applicationContext, actId)
                     }
                     launchAutoSyncBlock { it.deleteEventGroup(activityIds, eventIds) }
-                    _actionMessage.value = "Event deleted."
+                    _actionMessage.value = "Event moved to Trash."
                 }
                 .onFailure { err ->
                     _actionMessage.value = err.localizedMessage ?: "Failed to delete event."
@@ -1487,13 +1668,25 @@ class LedgerViewModel(
 
     fun deleteActivity(context: Context, activityId: String, onDeleted: () -> Unit = {}) {
         viewModelScope.launch {
+            val targetAct = (dashboardState.value as? UiState.Success)?.data?.activities
+                ?.firstOrNull { it.id == activityId }
             _isSaving.value = true
             val result = repository.deleteActivity(activityId)
             _isSaving.value = false
             result.onSuccess {
+                if (targetAct != null) {
+                    val trashed = TrashedItem(
+                        itemType = TrashedItemType.ACTIVITY,
+                        title = "${targetAct.name} • ${targetAct.eventType}",
+                        subtitle = "${targetAct.eventDetail.ifBlank { targetAct.address }} • ${targetAct.totalAmount}",
+                        activities = listOf(targetAct)
+                    )
+                    _trashItems.value = TrashStorage.addItem(context, trashed)
+                    _lastUndoTrashId.value = trashed.trashId
+                }
                 ReminderScheduler.cancelReminder(context.applicationContext, activityId)
                 launchAutoSyncBlock { it.deleteActivity(activityId) }
-                _actionMessage.value = "Entry deleted."
+                _actionMessage.value = "Entry moved to Trash."
                 onDeleted()
             }.onFailure { err ->
                 _actionMessage.value = err.localizedMessage ?: "Failed to delete entry."
@@ -1501,12 +1694,26 @@ class LedgerViewModel(
         }
     }
 
-    fun deleteFamily(@Suppress("UNUSED_PARAMETER") context: Context, familyDocId: String) {
+    fun deleteFamily(context: Context, familyDocId: String) {
         viewModelScope.launch {
+            val targetFam = (dashboardState.value as? UiState.Success)?.data?.families
+                ?.firstOrNull { it.id == familyDocId }
             repository.deleteFamily(familyDocId)
                 .onSuccess {
+                    if (targetFam != null) {
+                        val trashed = TrashedItem(
+                            itemType = TrashedItemType.FAMILY,
+                            title = "FN ${targetFam.familyId} • ${targetFam.name}",
+                            subtitle = listOf(targetFam.fatherName, targetFam.address)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" • "),
+                            families = listOf(targetFam)
+                        )
+                        _trashItems.value = TrashStorage.addItem(context, trashed)
+                        _lastUndoTrashId.value = trashed.trashId
+                    }
                     launchAutoSyncBlock { it.deleteFamily(familyDocId) }
-                    _actionMessage.value = "Family record deleted."
+                    _actionMessage.value = "Family moved to Trash."
                 }
                 .onFailure { err ->
                     _actionMessage.value = err.localizedMessage ?: "Failed to delete family."

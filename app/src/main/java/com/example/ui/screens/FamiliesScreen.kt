@@ -38,8 +38,11 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.PostAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -70,6 +73,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,16 +87,19 @@ import com.example.data.DropdownCatalog
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.data.UiState
+import com.example.drive.PdfReportGenerator
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.ReminderStatusBadge
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
+import com.example.ui.components.rememberVoiceInputLauncher
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
@@ -672,6 +679,11 @@ fun FamiliesScreen(
 
                 if (selectedTab != FamiliesTab.COMPARE) {
                     item(key = "families_search_bar") {
+                        val strings = LocalAppStrings.current
+                        val launchVoiceSearch = rememberVoiceInputLauncher(
+                            prompt = strings.voiceInputHint,
+                            onResult = { spoken -> search = spoken }
+                        )
                         OutlinedTextField(
                             value = search,
                             onValueChange = { search = it },
@@ -679,6 +691,18 @@ fun FamiliesScreen(
                                 Text(if (selectedTab == FamiliesTab.FAMILIES) "Search families..." else "Search events...")
                             },
                             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                            trailingIcon = {
+                                IconButton(
+                                    onClick = launchVoiceSearch,
+                                    modifier = Modifier.testTag("families_voice_search_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Mic,
+                                        contentDescription = strings.voiceInputHint,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(16.dp),
                             modifier = Modifier
@@ -1254,6 +1278,8 @@ internal fun FamilyEntriesBottomSheet(
     onNewEntry: () -> Unit,
     onEntryClick: (ActivityRecord) -> Unit
 ) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val isDark = LocalAppDarkTheme.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val inColor = if (isDark) InBadgeFgDark else InBadgeFgLight
@@ -1315,8 +1341,30 @@ internal fun FamilyEntriesBottomSheet(
                         }
                     }
                 }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close")
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(
+                        onClick = { PdfReportGenerator.shareFamilyTextSummary(context, family, entries) },
+                        modifier = Modifier.testTag("family_sheet_share_text")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = strings.shareText,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(
+                        onClick = { PdfReportGenerator.shareFamilyPdf(context, family, entries) },
+                        modifier = Modifier.testTag("family_sheet_share_pdf")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PictureAsPdf,
+                            contentDescription = strings.sharePdf,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close")
+                    }
                 }
             }
 

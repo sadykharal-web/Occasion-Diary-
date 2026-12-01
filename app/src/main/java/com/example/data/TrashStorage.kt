@@ -1,0 +1,238 @@
+package com.example.data
+
+import android.content.Context
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+enum class TrashedItemType(val wireValue: String, val displayLabel: String) {
+    ACTIVITY("ACTIVITY", "Entry"),
+    FAMILY("FAMILY", "Family"),
+    EVENT_GROUP("EVENT_GROUP", "Event");
+
+    companion object {
+        fun fromWire(raw: String): TrashedItemType {
+            return entries.firstOrNull { it.wireValue.equals(raw.trim(), ignoreCase = true) } ?: ACTIVITY
+        }
+    }
+}
+
+data class TrashedItem(
+    val trashId: String = UUID.randomUUID().toString(),
+    val itemType: TrashedItemType = TrashedItemType.ACTIVITY,
+    val title: String = "",
+    val subtitle: String = "",
+    val deletedAtMillis: Long = System.currentTimeMillis(),
+    val expiresAtMillis: Long = System.currentTimeMillis() + TrashStorage.RETENTION_MILLIS,
+    val activities: List<ActivityRecord> = emptyList(),
+    val families: List<FamilyProfile> = emptyList(),
+    val events: List<EventEntry> = emptyList()
+) {
+    fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int {
+        val diff = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
+        return ((diff + 86_399_999L) / 86_400_000L).toInt().coerceAtLeast(1)
+    }
+}
+
+object TrashStorage {
+    private const val FILE_NAME = "occasion_diary_trash.json"
+    const val RETENTION_DAYS = 30L
+    const val RETENTION_MILLIS = RETENTION_DAYS * 86_400_000L
+
+    fun loadValidItems(context: Context, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        if (!file.exists()) return emptyList()
+        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+        if (raw.isBlank()) return emptyList()
+        val parsed = filterNonExpired(parseJsonArray(raw), nowMillis)
+        saveAllItems(context, parsed)
+        return parsed
+    }
+
+    fun addItem(context: Context, item: TrashedItem, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val current = loadValidItems(context, nowMillis).toMutableList()
+        current.add(0, item)
+        saveAllItems(context, current)
+        return current
+    }
+
+    fun removeItem(context: Context, trashId: String, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val updated = loadValidItems(context, nowMillis).filterNot { it.trashId == trashId }
+        saveAllItems(context, updated)
+        return updated
+    }
+
+    fun clearAll(context: Context): List<TrashedItem> {
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        if (file.exists()) {
+            runCatching { file.delete() }
+        }
+        return emptyList()
+    }
+
+    fun filterNonExpired(items: List<TrashedItem>, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        return items
+            .filter { it.expiresAtMillis > nowMillis }
+            .sortedByDescending { it.deletedAtMillis }
+    }
+
+    private fun saveAllItems(context: Context, items: List<TrashedItem>) {
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        val array = JSONArray()
+        items.forEach { array.put(itemToJson(it)) }
+        runCatching { file.writeText(array.toString(), Charsets.UTF_8) }
+    }
+
+    private fun parseJsonArray(raw: String): List<TrashedItem> {
+        return runCatching {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    add(jsonToItem(obj))
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun itemToJson(item: TrashedItem): JSONObject {
+        return JSONObject().apply {
+            put("trashId", item.trashId)
+            put("itemType", item.itemType.wireValue)
+            put("title", item.title)
+            put("subtitle", item.subtitle)
+            put("deletedAtMillis", item.deletedAtMillis)
+            put("expiresAtMillis", item.expiresAtMillis)
+            put("activities", JSONArray().apply { item.activities.forEach { put(activityToJson(it)) } })
+            put("families", JSONArray().apply { item.families.forEach { put(familyToJson(it)) } })
+            put("events", JSONArray().apply { item.events.forEach { put(eventToJson(it)) } })
+        }
+    }
+
+    private fun jsonToItem(obj: JSONObject): TrashedItem {
+        val acts = obj.optJSONArray("activities")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToActivity) }
+        } ?: emptyList()
+        val fams = obj.optJSONArray("families")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToFamily) }
+        } ?: emptyList()
+        val evts = obj.optJSONArray("events")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToEvent) }
+        } ?: emptyList()
+
+        return TrashedItem(
+            trashId = obj.optString("trashId").ifBlank { UUID.randomUUID().toString() },
+            itemType = TrashedItemType.fromWire(obj.optString("itemType")),
+            title = obj.optString("title"),
+            subtitle = obj.optString("subtitle"),
+            deletedAtMillis = obj.optLong("deletedAtMillis", System.currentTimeMillis()),
+            expiresAtMillis = obj.optLong("expiresAtMillis", System.currentTimeMillis() + RETENTION_MILLIS),
+            activities = acts,
+            families = fams,
+            events = evts
+        )
+    }
+
+    private fun activityToJson(a: ActivityRecord): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("userId", a.userId)
+        put("familyDocId", a.familyDocId ?: "")
+        put("familyId", a.familyId)
+        put("name", a.name)
+        put("fatherName", a.fatherName)
+        put("address", a.address)
+        put("eventType", a.eventType)
+        put("eventDetail", a.eventDetail)
+        put("eventDateMillis", a.eventDateMillis)
+        put("direction", a.direction)
+        put("homeItems", a.homeItems)
+        put("cashAmount", a.cashAmount)
+        put("haarAmount", a.haarAmount)
+        put("salamiAmount", a.salamiAmount)
+        put("neondraAmount", a.neondraAmount)
+        put("reminderEnabled", a.reminderEnabled)
+        put("reminderAtMillis", a.reminderAtMillis)
+        put("reminderMinutesBefore", a.reminderMinutesBefore)
+        put("calendarSynced", a.calendarSynced)
+        put("createdAtMillis", a.createdAtMillis)
+        put("updatedAtMillis", a.updatedAtMillis)
+    }
+
+    private fun jsonToActivity(o: JSONObject): ActivityRecord = ActivityRecord(
+        id = o.optString("id"),
+        userId = o.optString("userId"),
+        familyDocId = o.optString("familyDocId").ifBlank { null },
+        familyId = o.optString("familyId"),
+        name = o.optString("name"),
+        fatherName = o.optString("fatherName"),
+        address = o.optString("address"),
+        eventType = o.optString("eventType"),
+        eventDetail = o.optString("eventDetail"),
+        eventDateMillis = o.optLong("eventDateMillis"),
+        direction = o.optString("direction"),
+        homeItems = o.optString("homeItems"),
+        cashAmount = o.optLong("cashAmount"),
+        haarAmount = o.optLong("haarAmount"),
+        salamiAmount = o.optLong("salamiAmount"),
+        neondraAmount = o.optLong("neondraAmount"),
+        reminderEnabled = o.optBoolean("reminderEnabled"),
+        reminderAtMillis = o.optLong("reminderAtMillis"),
+        reminderMinutesBefore = o.optLong("reminderMinutesBefore"),
+        calendarSynced = o.optBoolean("calendarSynced"),
+        createdAtMillis = o.optLong("createdAtMillis"),
+        updatedAtMillis = o.optLong("updatedAtMillis")
+    )
+
+    private fun familyToJson(f: FamilyProfile): JSONObject = JSONObject().apply {
+        put("id", f.id)
+        put("userId", f.userId)
+        put("familyId", f.familyId)
+        put("name", f.name)
+        put("fatherName", f.fatherName)
+        put("address", f.address)
+        put("phone", f.phone ?: "")
+        put("createdAtMillis", f.createdAtMillis)
+        put("updatedAtMillis", f.updatedAtMillis)
+    }
+
+    private fun jsonToFamily(o: JSONObject): FamilyProfile = FamilyProfile(
+        id = o.optString("id"),
+        userId = o.optString("userId"),
+        familyId = o.optString("familyId"),
+        name = o.optString("name"),
+        fatherName = o.optString("fatherName"),
+        address = o.optString("address"),
+        phone = o.optString("phone").ifBlank { null },
+        createdAtMillis = o.optLong("createdAtMillis"),
+        updatedAtMillis = o.optLong("updatedAtMillis")
+    )
+
+    private fun eventToJson(e: EventEntry): JSONObject = JSONObject().apply {
+        put("id", e.id)
+        put("userId", e.userId)
+        put("title", e.title)
+        put("description", e.description)
+        put("eventDateMillis", e.eventDateMillis)
+        put("category", e.category)
+        put("location", e.location)
+        put("familyDocId", e.familyDocId ?: "")
+        put("familyName", e.familyName)
+        put("createdAtMillis", e.createdAtMillis)
+        put("updatedAtMillis", e.updatedAtMillis)
+    }
+
+    private fun jsonToEvent(o: JSONObject): EventEntry = EventEntry(
+        id = o.optString("id"),
+        userId = o.optString("userId"),
+        title = o.optString("title"),
+        description = o.optString("description"),
+        eventDateMillis = o.optLong("eventDateMillis"),
+        category = o.optString("category"),
+        location = o.optString("location"),
+        familyDocId = o.optString("familyDocId").ifBlank { null },
+        familyName = o.optString("familyName"),
+        createdAtMillis = o.optLong("createdAtMillis"),
+        updatedAtMillis = o.optLong("updatedAtMillis")
+    )
+}

@@ -26,17 +26,24 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.NotificationsNone
+import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,7 +52,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -57,15 +67,20 @@ import androidx.core.content.ContextCompat
 import com.example.cloud.CloudSyncStatus
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
+import com.example.data.TrashedItem
 import com.example.data.UiState
 import com.example.drive.LocalBackupStatus
 import com.example.reminders.ReminderScheduler
+import com.example.security.AppLockManager
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.CloudSyncBackupCard
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayTime
 import com.example.ui.components.formatReminderOffsetLabel
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.LocalAppLanguage
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.viewmodel.LedgerDashboardData
 
 @Composable
@@ -75,6 +90,19 @@ fun RemindersScreen(
     cloudSyncStatus: CloudSyncStatus = CloudSyncStatus(),
     isDarkMode: Boolean = false,
     onToggleDarkMode: (Boolean) -> Unit = {},
+    appLanguage: AppLanguage = AppLanguage.ENGLISH,
+    onSelectAppLanguage: (AppLanguage) -> Unit = {},
+    appLockEnabled: Boolean = false,
+    hasAppPin: Boolean = false,
+    biometricUnlockEnabled: Boolean = true,
+    onEnableAppLockWithPin: (String) -> Unit = {},
+    onToggleAppLock: (Boolean) -> Unit = {},
+    onToggleBiometricUnlock: (Boolean) -> Unit = {},
+    onLockAppNow: () -> Unit = {},
+    trashItems: List<TrashedItem> = emptyList(),
+    onRestoreTrashItem: (String) -> Unit = {},
+    onDeleteTrashItemForever: (String) -> Unit = {},
+    onEmptyTrash: () -> Unit = {},
     onExportBackupClick: () -> Unit,
     onImportBackupClick: () -> Unit,
     onGoogleSignInClick: () -> Unit = {},
@@ -90,6 +118,33 @@ fun RemindersScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
+    val lang = LocalAppLanguage.current
+    val biometricSupported = remember(context) { AppLockManager.isBiometricSupported(context) }
+    var showSetPinDialog by remember { mutableStateOf(false) }
+    var showTrashSheet by remember { mutableStateOf(false) }
+
+    if (showSetPinDialog) {
+        SetPinDialog(
+            isChangingExisting = hasAppPin,
+            onDismiss = { showSetPinDialog = false },
+            onConfirmPin = { newPin ->
+                showSetPinDialog = false
+                onEnableAppLockWithPin(newPin)
+            }
+        )
+    }
+
+    if (showTrashSheet) {
+        TrashBottomSheet(
+            items = trashItems,
+            onRestore = onRestoreTrashItem,
+            onDeleteForever = onDeleteTrashItemForever,
+            onEmptyTrash = onEmptyTrash,
+            onDismiss = { showTrashSheet = false }
+        )
+    }
+
     val dashboardData = (state as? UiState.Success)?.data
     val activities = dashboardData?.activities ?: emptyList()
     val catalog = dashboardData?.catalog ?: DropdownCatalog()
@@ -165,12 +220,12 @@ fun RemindersScreen(
                             }
                             Column {
                                 Text(
-                                    text = "App Appearance",
+                                    text = strings.appAppearance,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (isDarkMode) "Dark Mode • Colorful Midnight" else "Light Mode • Colorful Festive",
+                                    text = if (isDarkMode) strings.darkModeLabel else strings.lightModeLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -207,6 +262,272 @@ fun RemindersScreen(
                 }
             }
 
+            // App Language Card (English / اردو)
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                    modifier = Modifier.testTag("settings_language_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Translate,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .padding(10.dp)
+                                        .size(22.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.appLanguageTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = strings.appLanguageSubtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            AppLanguage.entries.forEach { option ->
+                                val selected = appLanguage == option
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onSelectAppLanguage(option) },
+                                    label = {
+                                        Text(
+                                            text = option.displayLabel,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("language_chip_${option.code}")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Optional App Lock Card (PIN + Fingerprint)
+            item {
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (appLockEnabled) {
+                            MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.45f)
+                        } else {
+                            MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                    modifier = Modifier.testTag("settings_app_lock_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (appLockEnabled) {
+                                        MaterialTheme.colorScheme.primaryContainer
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (appLockEnabled) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                        contentDescription = null,
+                                        tint = if (appLockEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier
+                                            .padding(10.dp)
+                                            .size(22.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = strings.appLockTitle,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = if (appLockEnabled) strings.appLockEnabledSubtitle else strings.appLockDisabledSubtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = appLockEnabled,
+                                onCheckedChange = { wantEnable ->
+                                    if (wantEnable && !hasAppPin) {
+                                        showSetPinDialog = true
+                                    } else {
+                                        onToggleAppLock(wantEnable)
+                                    }
+                                },
+                                modifier = Modifier.testTag("settings_app_lock_switch")
+                            )
+                        }
+
+                        if (appLockEnabled || hasAppPin) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                            if (biometricSupported && appLockEnabled) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Fingerprint,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                        Text(
+                                            text = strings.fingerprintUnlock,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                    Switch(
+                                        checked = biometricUnlockEnabled,
+                                        onCheckedChange = onToggleBiometricUnlock
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showSetPinDialog = true },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("settings_change_pin_button")
+                                ) {
+                                    Icon(Icons.Rounded.Password, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(if (hasAppPin) strings.changePin else strings.setPin)
+                                }
+                                if (appLockEnabled) {
+                                    Button(
+                                        onClick = onLockAppNow,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("settings_lock_now_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(strings.lockNow)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recycle Bin / Trash Card
+            item {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { showTrashSheet = true }
+                        .testTag("settings_trash_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = strings.recycleBinTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (trashItems.isEmpty()) {
+                                        strings.recycleBinSubtitleEmpty
+                                    } else if (lang == AppLanguage.URDU) {
+                                        "${trashItems.size} حذف شدہ آئٹمز • بحال کرنے کے لیے کھولیں"
+                                    } else {
+                                        "${trashItems.size} deleted items • Tap to restore or delete"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = "Open Trash",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
             item {
                 Card(
                     shape = RoundedCornerShape(22.dp),
@@ -228,7 +549,7 @@ fun RemindersScreen(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Offline Mobile Storage",
+                                text = strings.offlineStorageTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold
                             )
@@ -390,7 +711,7 @@ fun RemindersScreen(
                             )
                             Column {
                                 Text(
-                                    text = "Manage Event Types",
+                                    text = strings.manageEventTypesTitle,
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -412,7 +733,7 @@ fun RemindersScreen(
 
             item {
                 Text(
-                    text = "Upcoming Events & Reminders (${reminderItems.size})",
+                    text = "${strings.upcomingRemindersTitle} (${reminderItems.size})",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold
                 )

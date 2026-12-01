@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -101,7 +102,10 @@ import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatDisplayDateTimeShort
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.formatReminderOffsetLabel
+import com.example.ui.components.parseVoiceQuickEntry
+import com.example.ui.components.rememberVoiceInputLauncher
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import java.util.Calendar
 
@@ -210,12 +214,13 @@ fun ActivityEditorScreen(
     isSaving: Boolean,
     onBack: () -> Unit,
     onQuickCreateCategory: (ActivityCategory) -> Unit,
-    onSave: (ActivityRecord, openCalendarAfterSave: Boolean) -> Unit,
+    onSave: (ActivityRecord, openCalendarAfterSave: Boolean, keepOpenForNext: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     BackHandler(onBack = onBack)
 
     val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val isDark = LocalAppDarkTheme.current
     val isEditing = initialRecord != null && initialRecord.id.isNotBlank()
 
@@ -662,11 +667,24 @@ fun ActivityEditorScreen(
                             }
                         }
 
+                        val launchVoiceEventName = rememberVoiceInputLauncher(
+                            prompt = strings.voiceInputHint,
+                            onResult = { spoken -> eventDetail = spoken }
+                        )
                         OutlinedTextField(
                             value = eventDetail,
                             onValueChange = { eventDetail = it },
                             label = { Text("Event Name") },
                             placeholder = { Text("e.g. Ali Raza Wedding") },
+                            trailingIcon = {
+                                IconButton(onClick = launchVoiceEventName) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Mic,
+                                        contentDescription = strings.voiceInputHint,
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            },
                             singleLine = false,
                             maxLines = 2,
                             shape = RoundedCornerShape(14.dp),
@@ -1130,60 +1148,83 @@ fun ActivityEditorScreen(
                     }
                 }
 
+                fun submitEditor(keepOpenForNext: Boolean) {
+                    val trimmedName = name.trim()
+                    val trimmedEvent = eventType.trim()
+                    if (trimmedName.isEmpty()) {
+                        validationError = "Please enter a name."
+                        return
+                    }
+                    if (trimmedEvent.isEmpty()) {
+                        validationError = "Please select an event type."
+                        return
+                    }
+                    validationError = null
+                    val cashAmount = cashAmountText.toLongOrNull() ?: 0L
+                    val haarAmount = haarAmountText.toLongOrNull() ?: 0L
+                    val salamiAmount = salamiAmountText.toLongOrNull() ?: 0L
+                    val neondraAmount = neondraText.toLongOrNull() ?: 0L
+                    val reminderAt = if (reminderEnabled) {
+                        (eventDateMillis - reminderMinutesBefore * 60_000L)
+                            .coerceAtLeast(System.currentTimeMillis() + 60_000L)
+                    } else {
+                        0L
+                    }
+                    val recordToSave = ActivityRecord(
+                        id = initialRecord?.id ?: "",
+                        userId = initialRecord?.userId ?: "",
+                        familyDocId = selectedFamilyDocId,
+                        familyId = familyId.trim(),
+                        name = trimmedName,
+                        fatherName = fatherName.trim(),
+                        address = address.trim(),
+                        eventType = trimmedEvent,
+                        eventDetail = eventDetail.trim(),
+                        eventDateMillis = eventDateMillis,
+                        direction = direction.wireValue,
+                        homeItems = homeItems.trim(),
+                        cashAmount = cashAmount,
+                        haarAmount = haarAmount,
+                        salamiAmount = salamiAmount,
+                        neondraAmount = neondraAmount,
+                        reminderEnabled = reminderEnabled,
+                        reminderAtMillis = reminderAt,
+                        reminderMinutesBefore = if (reminderEnabled) reminderMinutesBefore else 0L,
+                        calendarSynced = (initialRecord?.calendarSynced ?: false) || alsoOpenDeviceCalendar,
+                        createdAtMillis = initialRecord?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis(),
+                        updatedAtMillis = System.currentTimeMillis()
+                    )
+                    if (alsoOpenDeviceCalendar) {
+                        runCatching {
+                            context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(recordToSave))
+                        }
+                    }
+                    onSave(recordToSave, alsoOpenDeviceCalendar, keepOpenForNext)
+                    if (keepOpenForNext) {
+                        selectedFamilyDocId = null
+                        familyId = ""
+                        name = ""
+                        fatherName = ""
+                        address = ""
+                        homeItems = ""
+                        cashAmountText = ""
+                        haarAmountText = ""
+                        salamiAmountText = ""
+                        neondraText = ""
+                    }
+                }
+
+                val launchVoiceQuickFill = rememberVoiceInputLauncher(
+                    prompt = "Speak name and amount",
+                    onResult = { spoken ->
+                        val parsed = parseVoiceQuickEntry(spoken)
+                        if (parsed.namePart.isNotBlank()) name = parsed.namePart
+                        if (parsed.amount != null && parsed.amount > 0L) neondraText = parsed.amount.toString()
+                    }
+                )
+
                 Button(
-                    onClick = {
-                        val trimmedName = name.trim()
-                        val trimmedEvent = eventType.trim()
-                        if (trimmedName.isEmpty()) {
-                            validationError = "Please enter a name."
-                            return@Button
-                        }
-                        if (trimmedEvent.isEmpty()) {
-                            validationError = "Please select an event type."
-                            return@Button
-                        }
-                        validationError = null
-                        val cashAmount = cashAmountText.toLongOrNull() ?: 0L
-                        val haarAmount = haarAmountText.toLongOrNull() ?: 0L
-                        val salamiAmount = salamiAmountText.toLongOrNull() ?: 0L
-                        val neondraAmount = neondraText.toLongOrNull() ?: 0L
-                        val reminderAt = if (reminderEnabled) {
-                            (eventDateMillis - reminderMinutesBefore * 60_000L)
-                                .coerceAtLeast(System.currentTimeMillis() + 60_000L)
-                        } else {
-                            0L
-                        }
-                        val recordToSave = ActivityRecord(
-                            id = initialRecord?.id ?: "",
-                            userId = initialRecord?.userId ?: "",
-                            familyDocId = selectedFamilyDocId,
-                            familyId = familyId.trim(),
-                            name = trimmedName,
-                            fatherName = fatherName.trim(),
-                            address = address.trim(),
-                            eventType = trimmedEvent,
-                            eventDetail = eventDetail.trim(),
-                            eventDateMillis = eventDateMillis,
-                            direction = direction.wireValue,
-                            homeItems = homeItems.trim(),
-                            cashAmount = cashAmount,
-                            haarAmount = haarAmount,
-                            salamiAmount = salamiAmount,
-                            neondraAmount = neondraAmount,
-                            reminderEnabled = reminderEnabled,
-                            reminderAtMillis = reminderAt,
-                            reminderMinutesBefore = if (reminderEnabled) reminderMinutesBefore else 0L,
-                            calendarSynced = (initialRecord?.calendarSynced ?: false) || alsoOpenDeviceCalendar,
-                            createdAtMillis = initialRecord?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis(),
-                            updatedAtMillis = System.currentTimeMillis()
-                        )
-                        if (alsoOpenDeviceCalendar) {
-                            runCatching {
-                                context.startActivity(CalendarIntentHelper.buildInsertCalendarIntent(recordToSave))
-                            }
-                        }
-                        onSave(recordToSave, alsoOpenDeviceCalendar)
-                    },
+                    onClick = { submitEditor(keepOpenForNext = false) },
                     enabled = !isSaving,
                     shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
@@ -1203,6 +1244,35 @@ fun ActivityEditorScreen(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+                }
+
+                if (!isEditing) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { submitEditor(keepOpenForNext = true) },
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("save_and_next_editor_button")
+                        ) {
+                            Text(strings.saveAndNext, fontWeight = FontWeight.Bold)
+                        }
+                        FilledTonalButton(
+                            onClick = launchVoiceQuickFill,
+                            enabled = !isSaving,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("editor_voice_quick_fill_button")
+                        ) {
+                            Icon(Icons.Rounded.Mic, contentDescription = strings.voiceInputHint, modifier = Modifier.size(18.dp))
+                        }
                     }
                 }
 

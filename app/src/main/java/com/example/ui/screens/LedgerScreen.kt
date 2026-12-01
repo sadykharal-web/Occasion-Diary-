@@ -27,9 +27,11 @@ import androidx.compose.material.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Event
 import androidx.compose.material.icons.rounded.EventAvailable
@@ -37,6 +39,7 @@ import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
@@ -46,6 +49,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -67,6 +72,7 @@ import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -79,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +98,7 @@ import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
 import com.example.data.UiState
+import com.example.drive.PdfReportGenerator
 import com.example.ui.components.CategoryBadge
 import com.example.ui.components.DirectionPill
 import com.example.ui.components.HeroLedgerSummaryCard
@@ -99,10 +107,12 @@ import com.example.ui.components.adaptiveCategoryColor
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
 import com.example.ui.components.formatNeondraAmount
+import com.example.ui.components.rememberVoiceInputLauncher
 import com.example.ui.theme.InBadgeFgDark
 import com.example.ui.theme.InBadgeFgLight
 import com.example.ui.theme.JakartaSansFamily
 import com.example.ui.theme.LocalAppDarkTheme
+import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
@@ -516,14 +526,72 @@ fun LedgerScreen(
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val strings = LocalAppStrings.current
     val isDark = LocalAppDarkTheme.current
     var viewMode by rememberSaveable { mutableStateOf(EventsSectionViewMode.FAMILIES) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showDateFilterMenu by remember { mutableStateOf(false) }
+    var showCustomDatePicker by remember { mutableStateOf(false) }
+    var showAnalyticsSheet by remember { mutableStateOf(false) }
     var inspectingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
     var editingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
     var deletingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
 
     val successData = (state as? UiState.Success)?.data
+
+    if (showAnalyticsSheet && successData != null) {
+        AnalyticsBottomSheet(
+            activities = successData.activities,
+            familiesCount = successData.families.size,
+            catalog = successData.catalog,
+            onExportPdfReport = {
+                PdfReportGenerator.shareLedgerReportPdf(
+                    context = context,
+                    title = "Family Events Report",
+                    entries = successData.activities,
+                    familiesCount = successData.families.size
+                )
+            },
+            onDismiss = { showAnalyticsSheet = false }
+        )
+    }
+
+    if (showCustomDatePicker) {
+        val pickerState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = dateRangeFilter.startDateMillis,
+            initialSelectedEndDateMillis = dateRangeFilter.endDateMillis
+        )
+        DatePickerDialog(
+            onDismissRequest = { showCustomDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val s = pickerState.selectedStartDateMillis
+                        val e = pickerState.selectedEndDateMillis ?: s
+                        if (s != null) {
+                            val label = if (e != null && e != s) {
+                                "${formatDisplayDate(s)} - ${formatDisplayDate(e)}"
+                            } else {
+                                formatDisplayDate(s)
+                            }
+                            onDateRangeChange(s, e, label)
+                        }
+                        showCustomDatePicker = false
+                    }
+                ) {
+                    Text("Apply")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomDatePicker = false }) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            DateRangePicker(state = pickerState, modifier = Modifier.height(420.dp))
+        }
+    }
     editingFamily?.let { famToEdit ->
         FamilyEditorDialog(
             initial = famToEdit,
@@ -754,23 +822,39 @@ fun LedgerScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Full Entry", fontWeight = FontWeight.SemiBold)
+                                    Text(strings.fullEntry, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
                             }
                         }
 
                         item(key = "search_bar") {
+                            val launchVoiceSearch = rememberVoiceInputLauncher(
+                                prompt = strings.voiceInputHint,
+                                onResult = onSearchQueryChange
+                            )
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = onSearchQueryChange,
-                                placeholder = { Text("Search...") },
+                                placeholder = { Text(strings.searchPlaceholder) },
                                 leadingIcon = {
                                     Icon(Icons.Rounded.Search, contentDescription = null)
                                 },
                                 trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { onSearchQueryChange("") }) {
-                                            Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { onSearchQueryChange("") }) {
+                                                Icon(Icons.Rounded.Clear, contentDescription = "Clear search")
+                                            }
+                                        }
+                                        IconButton(
+                                            onClick = launchVoiceSearch,
+                                            modifier = Modifier.testTag("ledger_voice_search_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Mic,
+                                                contentDescription = strings.voiceInputHint,
+                                                tint = MaterialTheme.colorScheme.primary
+                                            )
                                         }
                                     }
                                 },
@@ -791,6 +875,11 @@ fun LedgerScreen(
                                         EventsSectionViewMode.EVENTS -> sameDateEventLists.size
                                         EventsSectionViewMode.ALL_ENTRIES -> filteredList.size
                                     }
+                                    val modeTitle = when (mode) {
+                                        EventsSectionViewMode.FAMILIES -> strings.viewModeFamilies
+                                        EventsSectionViewMode.EVENTS -> strings.viewModeEvents
+                                        EventsSectionViewMode.ALL_ENTRIES -> strings.viewModeAllEntries
+                                    }
                                     val isSelected = viewMode == mode
                                     SegmentedButton(
                                         selected = isSelected,
@@ -802,7 +891,7 @@ fun LedgerScreen(
                                             .testTag("events_mode_${mode.name.lowercase(Locale.ENGLISH)}")
                                     ) {
                                         Text(
-                                            text = "${mode.label} ($count)",
+                                            text = "$modeTitle ($count)",
                                             fontSize = 12.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                             maxLines = 1,
@@ -820,25 +909,107 @@ fun LedgerScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = when (viewMode) {
-                                            EventsSectionViewMode.FAMILIES -> "Families (${ledgerFamilies.size})"
-                                            EventsSectionViewMode.EVENTS -> "Events (${sameDateEventLists.size})"
-                                            EventsSectionViewMode.ALL_ENTRIES -> "All Entries (${filteredList.size})"
-                                        },
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                        AssistChip(
+                                            onClick = { showAnalyticsSheet = true },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.BarChart,
+                                                    contentDescription = strings.analyticsCharts,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(strings.analyticsCharts, fontWeight = FontWeight.SemiBold)
+                                            },
+                                            modifier = Modifier.testTag("ledger_analytics_button")
+                                        )
 
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
+                                        Box {
+                                            AssistChip(
+                                                onClick = { showDateFilterMenu = true },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DateRange,
+                                                        contentDescription = strings.dateFilter,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = dateRangeFilter.presetLabel ?: strings.dateFilter,
+                                                        fontWeight = if (dateRangeFilter.isActive) FontWeight.Bold else FontWeight.SemiBold
+                                                    )
+                                                },
+                                                modifier = Modifier.testTag("ledger_date_filter_button")
+                                            )
+                                            DropdownMenu(
+                                                expanded = showDateFilterMenu,
+                                                onDismissRequest = { showDateFilterMenu = false }
+                                            ) {
+                                                DropdownMenuItem(
+                                                    text = { Text("All Dates") },
+                                                    onClick = {
+                                                        onClearDateRange()
+                                                        showDateFilterMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Today") },
+                                                    onClick = {
+                                                        val now = System.currentTimeMillis()
+                                                        onDateRangeChange(now, now, "Today")
+                                                        showDateFilterMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Last 7 Days") },
+                                                    onClick = {
+                                                        val now = System.currentTimeMillis()
+                                                        onDateRangeChange(now - 6L * 86_400_000L, now, "7 Days")
+                                                        showDateFilterMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("This Month") },
+                                                    onClick = {
+                                                        val cal = Calendar.getInstance()
+                                                        cal.set(Calendar.DAY_OF_MONTH, 1)
+                                                        val start = cal.timeInMillis
+                                                        val end = System.currentTimeMillis()
+                                                        onDateRangeChange(start, end, "This Month")
+                                                        showDateFilterMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("This Year") },
+                                                    onClick = {
+                                                        val cal = Calendar.getInstance()
+                                                        cal.set(Calendar.MONTH, Calendar.JANUARY)
+                                                        cal.set(Calendar.DAY_OF_MONTH, 1)
+                                                        val start = cal.timeInMillis
+                                                        val end = System.currentTimeMillis()
+                                                        onDateRangeChange(start, end, "This Year")
+                                                        showDateFilterMenu = false
+                                                    }
+                                                )
+                                                DropdownMenuItem(
+                                                    text = { Text("Custom Date Range...") },
+                                                    onClick = {
+                                                        showDateFilterMenu = false
+                                                        showCustomDatePicker = true
+                                                    }
+                                                )
+                                            }
+                                        }
+
                                         if (hasAnyActiveFilterOrSort) {
                                             AssistChip(
                                                 onClick = onClearAllFilters,
@@ -849,7 +1020,7 @@ fun LedgerScreen(
                                                         modifier = Modifier.size(15.dp)
                                                     )
                                                 },
-                                                label = { Text("Reset") },
+                                                label = { Text(strings.reset) },
                                                 modifier = Modifier.testTag("ledger_clear_filters_button")
                                             )
                                         }
@@ -867,7 +1038,7 @@ fun LedgerScreen(
                                                 },
                                                 label = {
                                                     Text(
-                                                        text = "Sort: ${sortOrder.shortLabel}",
+                                                        text = "${strings.sortPrefix}: ${sortOrder.shortLabel}",
                                                         fontWeight = FontWeight.SemiBold
                                                     )
                                                 },
@@ -905,7 +1076,6 @@ fun LedgerScreen(
                                     }
                                 }
                             }
-                        }
 
                         when (viewMode) {
                             EventsSectionViewMode.FAMILIES -> {

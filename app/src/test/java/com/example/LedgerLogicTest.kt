@@ -1419,5 +1419,165 @@ class LedgerLogicTest {
         assertEquals(1, syncDiff.activitiesToPull.size)
         assertEquals("cloud_3", syncDiff.activitiesToPull.first().id)
     }
+
+    @Test
+    fun `AppLockManager hashes PIN deterministically and verifies matching or invalid PINs`() {
+        val hash1234 = com.example.security.AppLockManager.hashPin("1234")
+        val hash1234Trimmed = com.example.security.AppLockManager.hashPin(" 1234 ")
+        val hash5678 = com.example.security.AppLockManager.hashPin("5678")
+
+        assertEquals(64, hash1234.length)
+        assertEquals(hash1234, hash1234Trimmed)
+        assertNotEquals(hash1234, hash5678)
+        assertTrue(com.example.security.AppLockManager.verifyPinHash("1234", hash1234))
+        assertFalse(com.example.security.AppLockManager.verifyPinHash("9999", hash1234))
+        assertFalse(com.example.security.AppLockManager.verifyPinHash("", hash1234))
+    }
+
+    @Test
+    fun `parseVoiceQuickEntry extracts person name and optional amount`() {
+        val withAmount = com.example.ui.components.parseVoiceQuickEntry("Ali Raza 5,000")
+        assertEquals("Ali Raza", withAmount.namePart)
+        assertEquals(5000L, withAmount.amount)
+
+        val urduWithAmount = com.example.ui.components.parseVoiceQuickEntry("بلال احمد 2500")
+        assertEquals("بلال احمد", urduWithAmount.namePart)
+        assertEquals(2500L, urduWithAmount.amount)
+
+        val nameOnly = com.example.ui.components.parseVoiceQuickEntry("Rajab Ali")
+        assertEquals("Rajab Ali", nameOnly.namePart)
+        assertEquals(null, nameOnly.amount)
+
+        val empty = com.example.ui.components.parseVoiceQuickEntry("   ")
+        assertEquals("", empty.namePart)
+        assertEquals(null, empty.amount)
+    }
+
+    @Test
+    fun `TrashStorage filterNonExpired keeps valid items sorted newest first and computes remainingDays`() {
+        val now = 1_764_000_000_000L
+        val dayMs = 86_400_000L
+        val expiredItem = com.example.data.TrashedItem(
+            trashId = "expired",
+            title = "Old Entry",
+            deletedAtMillis = now - 35 * dayMs,
+            expiresAtMillis = now - 5 * dayMs
+        )
+        val validOlder = com.example.data.TrashedItem(
+            trashId = "older",
+            title = "Older Entry",
+            deletedAtMillis = now - 10 * dayMs,
+            expiresAtMillis = now + 20 * dayMs
+        )
+        val validNewer = com.example.data.TrashedItem(
+            trashId = "newer",
+            title = "Newer Entry",
+            deletedAtMillis = now - 2 * dayMs,
+            expiresAtMillis = now + 28 * dayMs
+        )
+
+        val filtered = com.example.data.TrashStorage.filterNonExpired(
+            listOf(expiredItem, validOlder, validNewer),
+            nowMillis = now
+        )
+        assertEquals(listOf("newer", "older"), filtered.map { it.trashId })
+        assertEquals(28, validNewer.remainingDays(now))
+        assertEquals(20, validOlder.remainingDays(now))
+    }
+
+    @Test
+    fun `stringsForLanguage switches cleanly between English and Urdu`() {
+        val en = com.example.ui.theme.stringsForLanguage(com.example.ui.theme.AppLanguage.ENGLISH)
+        val ur = com.example.ui.theme.stringsForLanguage(com.example.ui.theme.AppLanguage.URDU)
+
+        assertEquals("Events", en.navEvents)
+        assertEquals("Dues", en.navDues)
+        assertEquals("Settings", en.navSettings)
+        assertEquals("ایونٹس", ur.navEvents)
+        assertEquals("ڈیوز", ur.navDues)
+        assertEquals("سیٹنگز", ur.navSettings)
+        assertNotEquals(en.appLockTitle, ur.appLockTitle)
+    }
+
+    @Test
+    fun `DuesLedgerCalculator and filterAndSortDueAccounts calculate separate khata balances cleanly`() {
+        val acc1 = com.example.data.DueAccount(id = "d1", name = "Usman", phone = "03001112233", note = "Shop", updatedAtMillis = 2000L)
+        val acc2 = com.example.data.DueAccount(id = "d2", name = "Bilal", note = "Friend", updatedAtMillis = 3000L)
+        val acc3 = com.example.data.DueAccount(id = "d3", name = "Akram", updatedAtMillis = 1000L)
+
+        val txs = listOf(
+            com.example.data.DueTransaction(id = "t1", accountId = "d1", type = com.example.data.DueTransactionType.YOU_GAVE, amount = 5000L, dateMillis = 2500L),
+            com.example.data.DueTransaction(id = "t2", accountId = "d1", type = com.example.data.DueTransactionType.YOU_GOT, amount = 1500L, dateMillis = 2600L),
+            com.example.data.DueTransaction(id = "t3", accountId = "d2", type = com.example.data.DueTransactionType.YOU_GOT, amount = 2000L, dateMillis = 3100L),
+            com.example.data.DueTransaction(id = "t4", accountId = "d3", type = com.example.data.DueTransactionType.YOU_GAVE, amount = 1000L, dateMillis = 1100L),
+            com.example.data.DueTransaction(id = "t5", accountId = "d3", type = com.example.data.DueTransactionType.YOU_GOT, amount = 1000L, dateMillis = 1200L)
+        )
+
+        val (overall, summaries) = com.example.data.DuesLedgerCalculator.summarizeAll(listOf(acc1, acc2, acc3), txs)
+        assertEquals(3500L, overall.totalToGet)
+        assertEquals(2000L, overall.totalToGive)
+        assertEquals(1500L, overall.netBalance)
+        assertEquals(3, overall.accountsCount)
+        assertEquals(5, overall.transactionsCount)
+        assertEquals(1, overall.settledCount)
+
+        val toGet = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.TO_GET,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.RECENT
+        )
+        assertEquals(listOf("d1"), toGet.map { it.account.id })
+
+        val toGive = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.TO_GIVE,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.RECENT
+        )
+        assertEquals(listOf("d2"), toGive.map { it.account.id })
+
+        val byName = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.ALL,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.NAME_AZ
+        )
+        assertEquals(listOf("d3", "d2", "d1"), byName.map { it.account.id })
+
+        val byHighest = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.ALL,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.HIGHEST_BALANCE
+        )
+        assertEquals(listOf("d1", "d2", "d3"), byHighest.map { it.account.id })
+
+        val settled = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.SETTLED,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.RECENT
+        )
+        assertEquals(listOf("d3"), settled.map { it.account.id })
+
+        val byPhoneSearch = com.example.ui.screens.filterAndSortDueAccounts(
+            summaries = summaries,
+            searchQuery = "0300111",
+            balanceFilter = com.example.ui.viewmodel.DuesBalanceFilter.ALL,
+            sortOrder = com.example.ui.viewmodel.DuesSortOrder.RECENT
+        )
+        assertEquals(listOf("d1"), byPhoneSearch.map { it.account.id })
+
+        assertEquals(
+            com.example.data.DueTransactionType.YOU_GOT,
+            com.example.data.DueTransactionType.fromWire("you_got")
+        )
+        assertEquals(
+            com.example.data.DueTransactionType.YOU_GAVE,
+            com.example.data.DueTransactionType.fromWire("unknown")
+        )
+    }
 }
+
 
