@@ -227,7 +227,7 @@ private fun TrashSheetContent(
                                     color = MaterialTheme.colorScheme.primaryContainer
                                 ) {
                                     Text(
-                                        text = item.itemType.displayLabel,
+                                        text = item.itemType.localizedLabel(lang),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = FontWeight.Bold,
                                         color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -246,7 +246,7 @@ private fun TrashSheetContent(
                             }
 
                             Text(
-                                text = item.title.ifBlank { item.itemType.displayLabel },
+                                text = item.title.ifBlank { item.itemType.localizedLabel(lang) },
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,

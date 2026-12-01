@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.cloud.CloudSyncStatus
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.LocalAppLanguage
 
 @Composable
 fun CloudSyncBackupCard(
@@ -60,6 +62,7 @@ fun CloudSyncBackupCard(
     onClearCloudDataClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val lang = LocalAppLanguage.current
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showClearCloudDialog by remember { mutableStateOf(false) }
 
@@ -68,15 +71,21 @@ fun CloudSyncBackupCard(
             onDismissRequest = { showRestoreDialog = false },
             title = {
                 Text(
-                    text = "Restore from Cloud",
+                    text = if (lang == AppLanguage.URDU) "کلاؤڈ سے بحال کریں" else "Restore from Cloud",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "Choose how to restore your cloud backup:\n\n" +
-                        "• Merge: Keeps your current device records and imports missing or newer entries from Cloud.\n" +
-                        "• Replace: Replaces all data on this device with your Cloud backup."
+                    text = if (lang == AppLanguage.URDU) {
+                        "کلاؤڈ بیک اپ بحال کرنے کا طریقہ منتخب کریں:\n\n" +
+                            "• ضم کریں (محفوظ): موبائل میں موجود ریکارڈز برقرار رکھے گا اور کلاؤڈ سے نئی اینٹریاں شامل کرے گا۔\n" +
+                            "• تبدیل کریں: اس موبائل کے تمام ریکارڈز کو کلاؤڈ بیک اپ سے بدل دے گا۔"
+                    } else {
+                        "Choose how to restore your cloud backup:\n\n" +
+                            "• Merge: Keeps your current device records and imports missing or newer entries from Cloud.\n" +
+                            "• Replace: Replaces all data on this device with your Cloud backup."
+                    }
                 )
             },
             confirmButton = {
@@ -87,7 +96,7 @@ fun CloudSyncBackupCard(
                     },
                     modifier = Modifier.testTag("cloud_restore_merge_confirm")
                 ) {
-                    Text("Merge (Safe)")
+                    Text(if (lang == AppLanguage.URDU) "ضم کریں (محفوظ)" else "Merge (Safe)")
                 }
             },
             dismissButton = {
@@ -95,7 +104,7 @@ fun CloudSyncBackupCard(
                     TextButton(
                         onClick = { showRestoreDialog = false }
                     ) {
-                        Text("Cancel")
+                        Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
                     }
                     OutlinedButton(
                         onClick = {
@@ -104,7 +113,7 @@ fun CloudSyncBackupCard(
                         },
                         modifier = Modifier.testTag("cloud_restore_replace_confirm")
                     ) {
-                        Text("Replace")
+                        Text(if (lang == AppLanguage.URDU) "تبدیل کریں" else "Replace")
                     }
                 }
             }
@@ -123,14 +132,19 @@ fun CloudSyncBackupCard(
             },
             title = {
                 Text(
-                    text = "Delete Cloud Storage Data?",
+                    text = if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف کریں؟" else "Delete Cloud Storage Data?",
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Text(
-                    text = "This will permanently delete all families, entries, events, event types, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
-                        "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off."
+                    text = if (lang == AppLanguage.URDU) {
+                        "اس سے آپ کے گوگل کلاؤڈ میں محفوظ تمام فیملیز، اینٹریاں، ایونٹس، اقسام اور ڈیوز کھاتہ ریکارڈز ہمیشہ کے لیے حذف ہو جائیں گے۔\n\n" +
+                            "آپ کے موبائل میں محفوظ آف لائن ڈیٹا بالکل محفوظ رہے گا اور آٹو سنک بند ہو جائے گا۔"
+                    } else {
+                        "This will permanently delete all families, entries, events, event types, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
+                            "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off."
+                    }
                 )
             },
             confirmButton = {
@@ -145,7 +159,7 @@ fun CloudSyncBackupCard(
                     ),
                     modifier = Modifier.testTag("cloud_clear_confirm_button")
                 ) {
-                    Text("Delete Cloud Data")
+                    Text(if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف کریں" else "Delete Cloud Data")
                 }
             },
             dismissButton = {
@@ -153,7 +167,7 @@ fun CloudSyncBackupCard(
                     onClick = { showClearCloudDialog = false },
                     modifier = Modifier.testTag("cloud_clear_cancel_button")
                 ) {
-                    Text("Cancel")
+                    Text(if (lang == AppLanguage.URDU) "منسوخ" else "Cancel")
                 }
             }
         )
@@ -206,7 +220,7 @@ fun CloudSyncBackupCard(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
-                            text = "Cloud Backup & Sync",
+                            text = if (lang == AppLanguage.URDU) "کلاؤڈ بیک اپ اور سنک" else "Cloud Backup & Sync",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -215,7 +229,7 @@ fun CloudSyncBackupCard(
                             color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f)
                         ) {
                             Text(
-                                text = "Optional",
+                                text = if (lang == AppLanguage.URDU) "آپشنل" else "Optional",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.tertiary,
@@ -227,15 +241,23 @@ fun CloudSyncBackupCard(
                     val subtitle = if (status.isSignedIn) {
                         val accountLabel = status.userEmail?.takeIf { it.isNotBlank() }
                             ?: status.userDisplayName?.takeIf { it.isNotBlank() }
-                            ?: "Google Account"
+                            ?: if (lang == AppLanguage.URDU) "گوگل اکاؤنٹ" else "Google Account"
                         val syncInfo = if (status.lastSyncMillis > 0L) {
-                            " • Synced ${formatDisplayDate(status.lastSyncMillis)} ${formatDisplayTime(status.lastSyncMillis)}"
+                            if (lang == AppLanguage.URDU) {
+                                " • سنک شدہ ${formatDisplayDate(status.lastSyncMillis)} ${formatDisplayTime(status.lastSyncMillis)}"
+                            } else {
+                                " • Synced ${formatDisplayDate(status.lastSyncMillis)} ${formatDisplayTime(status.lastSyncMillis)}"
+                            }
                         } else {
-                            " • Connected"
+                            if (lang == AppLanguage.URDU) " • منسلک" else " • Connected"
                         }
                         "$accountLabel$syncInfo"
                     } else {
-                        "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together."
+                        if (lang == AppLanguage.URDU) {
+                            "ایونٹس، فیملیز اور ڈیوز کھاتہ بیک اپ اور آٹو سنک کرنے کے لیے گوگل سے سائن ان کریں"
+                        } else {
+                            "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together."
+                        }
                     }
                     Text(
                         text = subtitle,
@@ -287,7 +309,7 @@ fun CloudSyncBackupCard(
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Sign in with Google")
+                    Text(if (lang == AppLanguage.URDU) "گوگل سے سائن ان کریں" else "Sign in with Google")
                 }
             } else {
                 Row(
@@ -303,15 +325,23 @@ fun CloudSyncBackupCard(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Auto-Sync",
+                            text = if (lang == AppLanguage.URDU) "آٹو سنک (Auto-Sync)" else "Auto-Sync",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
                             text = if (status.autoSyncEnabled) {
-                                "Automatically keeps Events, Families & Dues Khata synced"
+                                if (lang == AppLanguage.URDU) {
+                                    "ایونٹس، فیملیز اور ڈیوز کھاتہ خود بخود کلاؤڈ سے سنک رہتے ہیں"
+                                } else {
+                                    "Automatically keeps Events, Families & Dues Khata synced"
+                                }
                             } else {
-                                "Manual backup & sync only"
+                                if (lang == AppLanguage.URDU) {
+                                    "صرف دستی بیک اپ اور سنک"
+                                } else {
+                                    "Manual backup & sync only"
+                                }
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -354,7 +384,7 @@ fun CloudSyncBackupCard(
                         }
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Sync",
+                            text = if (lang == AppLanguage.URDU) "سنک" else "Sync",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -377,7 +407,7 @@ fun CloudSyncBackupCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Backup",
+                            text = if (lang == AppLanguage.URDU) "بیک اپ" else "Backup",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -400,7 +430,7 @@ fun CloudSyncBackupCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Restore",
+                            text = if (lang == AppLanguage.URDU) "بحال" else "Restore",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -428,7 +458,7 @@ fun CloudSyncBackupCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Clear Cloud Data")
+                        Text(if (lang == AppLanguage.URDU) "کلاؤڈ ڈیٹا حذف" else "Clear Cloud Data")
                     }
 
                     TextButton(
@@ -444,7 +474,7 @@ fun CloudSyncBackupCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Sign Out")
+                        Text(if (lang == AppLanguage.URDU) "سائن آؤٹ" else "Sign Out")
                     }
                 }
             }

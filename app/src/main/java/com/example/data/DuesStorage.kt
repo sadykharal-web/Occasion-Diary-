@@ -1,12 +1,16 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
 
@@ -40,7 +44,8 @@ data class DueTransaction(
     val note: String = "",
     val dateMillis: Long = System.currentTimeMillis(),
     val createdAtMillis: Long = System.currentTimeMillis(),
-    val updatedAtMillis: Long = createdAtMillis
+    val updatedAtMillis: Long = createdAtMillis,
+    val receiptPath: String = ""
 )
 
 data class DueAccountSummary(
@@ -202,6 +207,16 @@ object DuesIdentityMatcher {
                 if (normId.isNotBlank()) seenIds[normId] = tx
                 seenSigs[sig] = tx
             } else {
+                if (keeper.receiptPath.isBlank() && tx.receiptPath.isNotBlank()) {
+                    val idx = canonical.indexOfFirst { it.id == keeper.id }
+                    if (idx >= 0) {
+                        val updatedKeeper = canonical[idx].copy(receiptPath = tx.receiptPath)
+                        canonical[idx] = updatedKeeper
+                        val keeperNorm = idNormalizer(keeper.id)
+                        if (keeperNorm.isNotBlank()) seenIds[keeperNorm] = updatedKeeper
+                        seenSigs[sig] = updatedKeeper
+                    }
+                }
                 val keeperNormId = idNormalizer(keeper.id)
                 if (tx.id.isNotBlank() && tx.id != keeper.id) {
                     dupIdToKeeperId[tx.id] = keeper.id
@@ -251,7 +266,12 @@ object DuesIdentityMatcher {
             val mappedAccId = localAccountIdRemaps[pulled.accountId]
                 ?: localAccountIdRemaps[idNormalizer(pulled.accountId)]
                 ?: pulled.accountId
-            workingTxs[idNormalizer(pulled.id)] = pulled.copy(accountId = mappedAccId)
+            val key = idNormalizer(pulled.id)
+            val existingReceipt = workingTxs[key]?.receiptPath.orEmpty()
+            workingTxs[key] = pulled.copy(
+                accountId = mappedAccId,
+                receiptPath = pulled.receiptPath.ifBlank { existingReceipt }
+            )
         }
 
         val dedupAcc = planAccountDeduplication(
@@ -530,13 +550,67 @@ object DuesStorage {
         }
     }
 
+    private const val RECEIPTS_DIR = "dues_receipts"
+
+    fun saveReceiptPhoto(context: Context, sourceUri: Uri): String? {
+        return runCatching {
+            val appCtx = context.applicationContext
+            val dir = File(appCtx.filesDir, RECEIPTS_DIR).apply { if (!exists()) mkdirs() }
+            val destFile = File(dir, "rcpt_${UUID.randomUUID()}.jpg")
+
+            val rawBytes = appCtx.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                ?: return null
+            if (rawBytes.isEmpty()) return null
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 1280) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            if (bitmap != null) {
+                FileOutputStream(destFile).use { fos ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 82, fos)
+                }
+                bitmap.recycle()
+            } else {
+                destFile.writeBytes(rawBytes)
+            }
+            destFile.absolutePath
+        }.getOrNull()
+    }
+
+    fun deleteReceiptFile(path: String) {
+        if (path.isBlank()) return
+        runCatching {
+            val file = File(path)
+            if (file.parentFile?.name == RECEIPTS_DIR && file.exists()) {
+                file.delete()
+            }
+        }
+    }
+
+    fun cleanupOrphanedReceipt(context: Context, path: String) {
+        if (path.isBlank()) return
+        val inLive = getCurrentSnapshot(context).transactions.any { it.receiptPath == path }
+        val inTrash = TrashStorage.loadValidItems(context).any { item ->
+            item.dueTransactions.any { it.receiptPath == path }
+        }
+        if (!inLive && !inTrash) {
+            deleteReceiptFile(path)
+        }
+    }
+
     fun toJsonString(snapshot: DuesKhataSnapshot): String = toJson(snapshot).toString()
 
     fun fromJsonString(raw: String): DuesKhataSnapshot = parseJson(raw)
 
     private fun toJson(snapshot: DuesKhataSnapshot): JSONObject {
         return JSONObject().apply {
-            put("version", 2)
+            put("version", 3)
             put(
                 "accounts",
                 JSONArray().apply {
@@ -570,6 +644,9 @@ object DuesStorage {
                                 put("dateMillis", tx.dateMillis)
                                 put("createdAtMillis", tx.createdAtMillis)
                                 put("updatedAtMillis", tx.updatedAtMillis)
+                                if (tx.receiptPath.isNotBlank()) {
+                                    put("receiptPath", tx.receiptPath)
+                                }
                             }
                         )
                     }
@@ -625,7 +702,8 @@ object DuesStorage {
                                 note = obj.optString("note"),
                                 dateMillis = obj.optLong("dateMillis", createdAt),
                                 createdAtMillis = createdAt,
-                                updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
+                                updatedAtMillis = obj.optLong("updatedAtMillis", createdAt),
+                                receiptPath = obj.optString("receiptPath")
                             )
                         )
                     }

@@ -654,13 +654,34 @@ fun OccasionDiaryAppShell(
                                 duesViewModel.saveAccount(context, accountId, name, phone, note)
                             },
                             onDeleteAccount = { accountId ->
-                                duesViewModel.deleteAccount(context, accountId)
+                                duesViewModel.deleteAccount(
+                                    context = context,
+                                    accountId = accountId,
+                                    onMovedToTrash = { trashId, msg ->
+                                        viewModel.notifyExternalTrashAdded(trashId, msg)
+                                    }
+                                )
                             },
-                            onSaveTransaction = { txId, accountId, type, amount, note, dateMillis ->
-                                duesViewModel.saveTransaction(context, txId, accountId, type, amount, note, dateMillis)
+                            onSaveTransaction = { txId, accountId, type, amount, note, dateMillis, receiptPath ->
+                                duesViewModel.saveTransaction(
+                                    context = context,
+                                    transactionId = txId,
+                                    accountId = accountId,
+                                    type = type,
+                                    amount = amount,
+                                    note = note,
+                                    dateMillis = dateMillis,
+                                    receiptPath = receiptPath
+                                )
                             },
                             onDeleteTransaction = { txId ->
-                                duesViewModel.deleteTransaction(context, txId)
+                                duesViewModel.deleteTransaction(
+                                    context = context,
+                                    transactionId = txId,
+                                    onMovedToTrash = { trashId, msg ->
+                                        viewModel.notifyExternalTrashAdded(trashId, msg)
+                                    }
+                                )
                             }
                         )
                     }

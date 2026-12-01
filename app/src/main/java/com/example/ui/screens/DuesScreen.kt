@@ -4,12 +4,15 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -37,15 +40,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAPhoto
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -93,6 +100,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -101,11 +110,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.data.DueAccount
 import com.example.data.DueAccountSummary
 import com.example.data.DueTransaction
 import com.example.data.DueTransactionType
 import com.example.data.DuesOverallSummary
+import com.example.data.DuesStorage
 import com.example.drive.PdfReportGenerator
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
@@ -129,6 +141,7 @@ import com.example.ui.theme.OutBadgeFgLight
 import com.example.ui.viewmodel.DuesBalanceFilter
 import com.example.ui.viewmodel.DuesSortOrder
 import com.example.ui.viewmodel.DuesUiState
+import java.io.File
 import java.util.Locale
 import kotlin.math.abs
 
@@ -179,7 +192,8 @@ fun DuesScreen(
         type: DueTransactionType,
         amount: Long,
         note: String,
-        dateMillis: Long
+        dateMillis: Long,
+        receiptPath: String
     ) -> Unit,
     onDeleteTransaction: (transactionId: String) -> Unit,
     modifier: Modifier = Modifier
@@ -201,6 +215,8 @@ fun DuesScreen(
     var editingTxInitialNote by remember { mutableStateOf("") }
     var deletingTx by remember { mutableStateOf<DueTransaction?>(null) }
     var showSortMenu by remember { mutableStateOf(false) }
+    var showAnalyticsSheet by remember { mutableStateOf(false) }
+    var previewReceiptPath by remember { mutableStateOf<String?>(null) }
 
     val visibleAccounts = remember(
         uiState.accountSummaries,
@@ -333,8 +349,8 @@ fun DuesScreen(
                 editingTxInitialAmount = null
                 editingTxInitialNote = ""
             },
-            onSave = { type, amount, note, dateMillis, keepOpenForNext ->
-                onSaveTransaction(editingTx?.id, accId, type, amount, note, dateMillis)
+            onSave = { type, amount, note, dateMillis, receiptPath, keepOpenForNext ->
+                onSaveTransaction(editingTx?.id, accId, type, amount, note, dateMillis, receiptPath)
                 if (!keepOpenForNext) {
                     editingTxAccountId = null
                     editingTx = null
@@ -342,6 +358,21 @@ fun DuesScreen(
                     editingTxInitialNote = ""
                 }
             }
+        )
+    }
+
+    if (showAnalyticsSheet) {
+        DuesAnalyticsBottomSheet(
+            overallSummary = uiState.overallSummary,
+            accountSummaries = uiState.accountSummaries,
+            onDismiss = { showAnalyticsSheet = false }
+        )
+    }
+
+    previewReceiptPath?.let { imgPath ->
+        ReceiptPhotoViewerDialog(
+            receiptPath = imgPath,
+            onDismiss = { previewReceiptPath = null }
         )
     }
 
@@ -375,6 +406,7 @@ fun DuesScreen(
                 editingTxAccountId = selectedSummary.account.id
             },
             onDeleteTransaction = { tx -> deletingTx = tx },
+            onViewReceipt = { path -> previewReceiptPath = path },
             onEditAccount = { editingAccount = selectedSummary.account },
             onDeleteAccount = { deletingAccount = selectedSummary.account },
             onShareText = { PdfReportGenerator.shareDuesAccountTextSummary(context, selectedSummary) },
@@ -427,18 +459,19 @@ fun DuesScreen(
                 item(key = "dues_quick_action") {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilledTonalButton(
                             onClick = { showNewAccountDialog = true },
                             shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
                                 .testTag("dues_new_account_button")
                         ) {
                             Icon(Icons.Rounded.PersonAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = if (lang == AppLanguage.URDU) "نیا کھاتہ" else "New Account",
                                 fontWeight = FontWeight.Bold,
@@ -457,15 +490,33 @@ fun DuesScreen(
                                     editingTxAccountId = firstAcc.account.id
                                 },
                                 shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
                                     .testTag("dues_quick_entry_button")
                             ) {
                                 Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (lang == AppLanguage.URDU) "لین دین شامل کریں" else "Add Entry",
+                                    text = if (lang == AppLanguage.URDU) "لین دین" else "Add Entry",
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = { showAnalyticsSheet = true },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("dues_analytics_button")
+                            ) {
+                                Icon(Icons.Rounded.BarChart, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = strings.analyticsCharts,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -1016,6 +1067,7 @@ private fun DueAccountDetailSheet(
     onSettleBalance: () -> Unit,
     onEditTransaction: (DueTransaction) -> Unit,
     onDeleteTransaction: (DueTransaction) -> Unit,
+    onViewReceipt: (String) -> Unit,
     onEditAccount: () -> Unit,
     onDeleteAccount: () -> Unit,
     onShareText: () -> Unit,
@@ -1253,6 +1305,35 @@ private fun DueAccountDetailSheet(
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (tx.receiptPath.isNotBlank() && File(tx.receiptPath).exists()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .clickable { onViewReceipt(tx.receiptPath) }
+                                                .testTag("dues_tx_receipt_badge_${tx.id}")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Image,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = if (lang == AppLanguage.URDU) "رسید دیکھیں" else "View Receipt",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
 
                                 Row(
@@ -1473,20 +1554,59 @@ private fun DueTransactionEditorDialog(
         amount: Long,
         note: String,
         dateMillis: Long,
+        receiptPath: String,
         keepOpenForNext: Boolean
     ) -> Unit
 ) {
+    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     var type by remember { mutableStateOf(initialType) }
     var amountText by remember { mutableStateOf(initialAmount?.takeIf { it > 0L }?.toString().orEmpty()) }
     var note by remember { mutableStateOf(initialNote) }
     var dateMillis by remember { mutableLongStateOf(initial?.dateMillis ?: System.currentTimeMillis()) }
+    var receiptPath by remember(initial?.id) { mutableStateOf(initial?.receiptPath.orEmpty()) }
     var showDatePicker by remember { mutableStateOf(false) }
     var showAmountError by remember { mutableStateOf(false) }
+    var showReceiptPreview by remember { mutableStateOf(false) }
 
     val launchVoiceNote = rememberVoiceInputLauncher(prompt = strings.voiceInputHint) { spoken ->
         note = spoken
+    }
+
+    val pickReceiptLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            val savedPath = DuesStorage.saveReceiptPhoto(context, uri)
+            if (savedPath != null) {
+                receiptPath = savedPath
+            } else {
+                Toast.makeText(
+                    context,
+                    if (lang == AppLanguage.URDU) "رسید محفوظ نہیں ہو سکی" else "Could not attach receipt photo",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    val receiptBitmap = remember(receiptPath) {
+        if (receiptPath.isNotBlank() && File(receiptPath).exists()) {
+            runCatching {
+                val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                BitmapFactory.decodeFile(receiptPath, opts)?.asImageBitmap()
+            }.getOrNull()
+        } else {
+            null
+        }
+    }
+
+    if (showReceiptPreview && receiptPath.isNotBlank()) {
+        ReceiptPhotoViewerDialog(
+            receiptPath = receiptPath,
+            onDismiss = { showReceiptPreview = false }
+        )
     }
 
     if (showDatePicker) {
@@ -1604,6 +1724,64 @@ private fun DueTransactionEditorDialog(
                     Text(formatDisplayDate(dateMillis))
                 }
 
+                // Zero-permission Photo Picker for Receipt Attachment
+                if (receiptBitmap != null) {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showReceiptPreview = true }
+                                .padding(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Image(
+                                bitmap = receiptBitmap,
+                                contentDescription = if (lang == AppLanguage.URDU) "منسلک رسید" else "Attached Receipt",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Text(
+                                text = if (lang == AppLanguage.URDU) "رسید منسلک ہے (دیکھنے کے لیے ٹیپ کریں)" else "Receipt attached (Tap to view)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.weight(1f)
+                            )
+                            IconButton(
+                                onClick = { receiptPath = "" },
+                                modifier = Modifier.testTag("dues_remove_receipt_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = if (lang == AppLanguage.URDU) "رسید ہٹائیں" else "Remove Receipt"
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            pickReceiptLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("dues_attach_receipt_button")
+                    ) {
+                        Icon(Icons.Rounded.AddAPhoto, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (lang == AppLanguage.URDU) "رسید کی تصویر منسلک کریں (اختیاری)" else "Attach Receipt Photo (Optional)")
+                    }
+                }
+
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
@@ -1644,9 +1822,10 @@ private fun DueTransactionEditorDialog(
                             if (amt <= 0L) {
                                 showAmountError = true
                             } else {
-                                onSave(type, amt, note, dateMillis, true)
+                                onSave(type, amt, note, dateMillis, receiptPath, true)
                                 amountText = ""
                                 note = ""
+                                receiptPath = ""
                             }
                         }
                     ) {
@@ -1659,7 +1838,7 @@ private fun DueTransactionEditorDialog(
                         if (amt <= 0L) {
                             showAmountError = true
                         } else {
-                            onSave(type, amt, note, dateMillis, false)
+                            onSave(type, amt, note, dateMillis, receiptPath, false)
                         }
                     },
                     modifier = Modifier.testTag("dues_save_tx_button")
@@ -1674,4 +1853,59 @@ private fun DueTransactionEditorDialog(
             }
         }
     )
+}
+
+@Composable
+private fun ReceiptPhotoViewerDialog(
+    receiptPath: String,
+    onDismiss: () -> Unit
+) {
+    val lang = LocalAppLanguage.current
+    val fullBitmap = remember(receiptPath) {
+        runCatching { BitmapFactory.decodeFile(receiptPath)?.asImageBitmap() }.getOrNull()
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.94f),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                if (fullBitmap != null) {
+                    Image(
+                        bitmap = fullBitmap,
+                        contentDescription = if (lang == AppLanguage.URDU) "رسید کی تصویر" else "Receipt Photo",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .align(Alignment.Center)
+                    )
+                } else {
+                    Text(
+                        text = if (lang == AppLanguage.URDU) "تصویر دستیاب نہیں ہے" else "Receipt image not found",
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(48.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = if (lang == AppLanguage.URDU) "بند کریں" else "Close",
+                        tint = Color.White
+                    )
+                }
+            }
+        }
+    }
 }

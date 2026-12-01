@@ -20,6 +20,7 @@ import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
+import com.example.data.DuesIdentityMatcher
 import com.example.data.DuesStorage
 import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
@@ -152,6 +153,7 @@ class LedgerViewModel(
 
     private var authObserveJob: Job? = null
     private var cloudListenerJob: Job? = null
+    private var trashObserveJob: Job? = null
     private var activeCloudListenerUid: String? = null
     private val syncMutex = Mutex()
 
@@ -847,6 +849,13 @@ class LedgerViewModel(
             _isAppLocked.value = true
         }
         _trashItems.value = TrashStorage.loadValidItems(context)
+        if (trashObserveJob == null) {
+            trashObserveJob = viewModelScope.launch {
+                TrashStorage.observeItems(context.applicationContext).collect { items ->
+                    _trashItems.value = items
+                }
+            }
+        }
     }
 
     fun setDarkMode(context: Context, enabled: Boolean) {
@@ -902,8 +911,15 @@ class LedgerViewModel(
         _lastUndoTrashId.value = null
     }
 
+    fun notifyExternalTrashAdded(trashId: String, message: String) {
+        _lastUndoTrashId.value = trashId
+        _actionMessage.value = message
+    }
+
     fun restoreTrashedItem(context: Context, trashId: String) {
-        val target = _trashItems.value.firstOrNull { it.trashId == trashId } ?: return
+        val target = _trashItems.value.firstOrNull { it.trashId == trashId }
+            ?: TrashStorage.loadValidItems(context).firstOrNull { it.trashId == trashId }
+            ?: return
         viewModelScope.launch {
             _isSaving.value = true
             val currentData = (dashboardState.value as? UiState.Success)?.data
@@ -946,7 +962,25 @@ class LedgerViewModel(
                 }
             }
 
-            _trashItems.value = TrashStorage.removeItem(context, trashId)
+            if (target.dueAccounts.isNotEmpty() || target.dueTransactions.isNotEmpty()) {
+                val accIdsToRestore = target.dueAccounts.flatMap { listOf(it.id, CloudSyncMappers.toFirestoreDocId(it.id)) }
+                val txIdsToRestore = target.dueTransactions.flatMap { listOf(it.id, CloudSyncMappers.toFirestoreDocId(it.id)) }
+                DuesStorage.clearPendingCloudDeletions(accountIds = accIdsToRestore, txIds = txIdsToRestore)
+                DuesStorage.mergeCloudRecords(
+                    context = context.applicationContext,
+                    cloudAccounts = target.dueAccounts,
+                    cloudTransactions = target.dueTransactions,
+                    idNormalizer = CloudSyncMappers::toFirestoreDocId
+                )
+                target.dueAccounts.forEach { acc ->
+                    launchAutoSyncBlock { it.upsertDueAccount(acc) }
+                }
+                target.dueTransactions.forEach { tx ->
+                    launchAutoSyncBlock { it.upsertDueTransaction(tx) }
+                }
+            }
+
+            _trashItems.value = TrashStorage.removeItem(context, trashId, deleteReceipts = false)
             if (_lastUndoTrashId.value == trashId) {
                 _lastUndoTrashId.value = null
             }
@@ -960,7 +994,7 @@ class LedgerViewModel(
     }
 
     fun permanentlyDeleteTrashedItem(context: Context, trashId: String) {
-        _trashItems.value = TrashStorage.removeItem(context, trashId)
+        _trashItems.value = TrashStorage.removeItem(context, trashId, deleteReceipts = true)
         if (_lastUndoTrashId.value == trashId) {
             _lastUndoTrashId.value = null
         }
@@ -1469,6 +1503,7 @@ class LedgerViewModel(
 
     fun exportOfflineBackupToUri(context: Context, uri: Uri) {
         val currentData = (dashboardState.value as? UiState.Success)?.data ?: return
+        val duesSnapshot = DuesStorage.getCurrentSnapshot(context.applicationContext)
         viewModelScope.launch {
             _localBackupStatus.value = _localBackupStatus.value.copy(isBusy = true, statusMessage = null)
             val result = LocalBackupManager.exportBackupToUri(
@@ -1477,16 +1512,26 @@ class LedgerViewModel(
                 categories = currentData.categories,
                 families = currentData.families,
                 activities = currentData.activities,
-                events = currentData.events
+                events = currentData.events,
+                dueAccounts = duesSnapshot.accounts,
+                dueTransactions = duesSnapshot.transactions
             )
             result.onSuccess { exportedAt ->
                 _localBackupStatus.value = _localBackupStatus.value.copy(
                     isBusy = false,
                     lastBackupMillis = exportedAt,
                     lastFileName = LocalBackupManager.DEFAULT_BACKUP_FILE_NAME,
-                    statusMessage = "Excel backup (.xlsx) saved to device"
+                    statusMessage = if (_appLanguage.value == AppLanguage.URDU) {
+                        "ایکسل بیک اپ (.xlsx) موبائل میں محفوظ ہو گیا"
+                    } else {
+                        "Excel backup (.xlsx) saved to device"
+                    }
                 )
-                _actionMessage.value = "Excel backup saved successfully to your device."
+                _actionMessage.value = if (_appLanguage.value == AppLanguage.URDU) {
+                    "ایکسل بیک اپ کامیابی سے محفوظ ہو گیا"
+                } else {
+                    "Excel backup saved successfully to your device."
+                }
             }.onFailure { err ->
                 _localBackupStatus.value = _localBackupStatus.value.copy(
                     isBusy = false,
@@ -1510,15 +1555,44 @@ class LedgerViewModel(
                     existingActivities = currentData.activities,
                     existingEvents = currentData.events
                 )
-                restoreRes.onSuccess { count ->
+                restoreRes.onSuccess { ledgerCount ->
+                    var duesAddedCount = 0
+                    if (payload.dueAccounts.isNotEmpty() || payload.dueTransactions.isNotEmpty()) {
+                        val before = DuesStorage.getCurrentSnapshot(context.applicationContext)
+                        DuesStorage.mergeCloudRecords(
+                            context = context.applicationContext,
+                            cloudAccounts = payload.dueAccounts,
+                            cloudTransactions = payload.dueTransactions,
+                            idNormalizer = CloudSyncMappers::toFirestoreDocId
+                        )
+                        val after = DuesStorage.getCurrentSnapshot(context.applicationContext)
+                        duesAddedCount = ((after.accounts.size - before.accounts.size) +
+                            (after.transactions.size - before.transactions.size)).coerceAtLeast(0)
+                        if (shouldAutoSyncToCloud()) {
+                            syncNow(context.applicationContext)
+                        }
+                    }
+                    val totalRestored = ledgerCount + duesAddedCount
                     _localBackupStatus.value = _localBackupStatus.value.copy(
                         isBusy = false,
-                        statusMessage = "$count offline records restored"
+                        statusMessage = if (_appLanguage.value == AppLanguage.URDU) {
+                            "$totalRestored ریکارڈز بحال ہو گئے"
+                        } else {
+                            "$totalRestored offline records restored"
+                        }
                     )
-                    _actionMessage.value = if (count > 0) {
-                        "$count records imported into your offline database."
+                    _actionMessage.value = if (totalRestored > 0) {
+                        if (_appLanguage.value == AppLanguage.URDU) {
+                            "$totalRestored ریکارڈز آپ کے آف لائن ڈیٹا بیس میں شامل ہو گئے"
+                        } else {
+                            "$totalRestored records imported into your offline database."
+                        }
                     } else {
-                        "All records from this backup are already stored on your device."
+                        if (_appLanguage.value == AppLanguage.URDU) {
+                            "اس بیک اپ کے تمام ریکارڈز پہلے سے محفوظ ہیں"
+                        } else {
+                            "All records from this backup are already stored on your device."
+                        }
                     }
                 }.onFailure { err ->
                     _localBackupStatus.value = _localBackupStatus.value.copy(isBusy = false)

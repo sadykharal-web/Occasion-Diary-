@@ -6,6 +6,10 @@ import android.util.Log
 import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityRecord
+import com.example.data.DueAccount
+import com.example.data.DueTransaction
+import com.example.data.DueTransactionType
+import com.example.data.DuesIdentityMatcher
 import com.example.data.EventEntry
 import com.example.data.FamilyProfile
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +24,7 @@ import java.io.ByteArrayOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -30,7 +35,9 @@ data class LocalBackupPayload(
     val families: List<FamilyProfile>,
     val activities: List<ActivityRecord>,
     val events: List<EventEntry> = emptyList(),
-    val exportedAtMillis: Long
+    val exportedAtMillis: Long,
+    val dueAccounts: List<DueAccount> = emptyList(),
+    val dueTransactions: List<DueTransaction> = emptyList()
 )
 
 data class LocalBackupStatus(
@@ -67,7 +74,9 @@ object LocalBackupManager {
         categories: List<ActivityCategory>,
         families: List<FamilyProfile>,
         activities: List<ActivityRecord>,
-        events: List<EventEntry>
+        events: List<EventEntry>,
+        dueAccounts: List<DueAccount> = emptyList(),
+        dueTransactions: List<DueTransaction> = emptyList()
     ): Result<Long> = withContext(Dispatchers.IO) {
         try {
             val nowMillis = System.currentTimeMillis()
@@ -76,7 +85,9 @@ object LocalBackupManager {
                 categories = categories,
                 families = families,
                 activities = activities,
-                events = events
+                events = events,
+                dueAccounts = dueAccounts,
+                dueTransactions = dueTransactions
             )
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(xlsxBytes)
@@ -124,7 +135,9 @@ object LocalBackupManager {
         @Suppress("UNUSED_PARAMETER") categories: List<ActivityCategory>,
         @Suppress("UNUSED_PARAMETER") families: List<FamilyProfile>,
         activities: List<ActivityRecord>,
-        @Suppress("UNUSED_PARAMETER") events: List<EventEntry>
+        @Suppress("UNUSED_PARAMETER") events: List<EventEntry>,
+        dueAccounts: List<DueAccount> = emptyList(),
+        dueTransactions: List<DueTransaction> = emptyList()
     ): ByteArray {
         val dateFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
         val savedTimeFmt = SimpleDateFormat("hh:mm:ss a", Locale.ENGLISH)
@@ -172,9 +185,75 @@ object LocalBackupManager {
             )
         }
 
-        val sheets = listOf(
-            SheetSpec("Ledger_Entries", ledgerHeaders, ledgerRows)
-        )
+        val sheets = buildList {
+            add(SheetSpec("Ledger_Entries", ledgerHeaders, ledgerRows))
+            if (dueAccounts.isNotEmpty()) {
+                val accHeaders = listOf(
+                    "AccountID",
+                    "Name",
+                    "Phone",
+                    "Address",
+                    "CreatedDate",
+                    "CreatedTime",
+                    "CreatedAtMillis",
+                    "UpdatedAtMillis"
+                )
+                val accRows = dueAccounts.map { acc ->
+                    val created = acc.createdAtMillis.takeIf { it > 0L } ?: exportedAtMillis
+                    listOf(
+                        CellValue.Text(acc.id),
+                        CellValue.Text(acc.name),
+                        CellValue.Text(acc.phone),
+                        CellValue.Text(acc.note),
+                        CellValue.Text(dateFmt.format(Date(created))),
+                        CellValue.Text(savedTimeFmt.format(Date(created))),
+                        CellValue.Number(acc.createdAtMillis),
+                        CellValue.Number(acc.updatedAtMillis)
+                    )
+                }
+                add(SheetSpec("Dues_Accounts", accHeaders, accRows))
+            }
+            if (dueTransactions.isNotEmpty()) {
+                val accById = dueAccounts.associateBy { it.id }
+                val txHeaders = listOf(
+                    "TransactionID",
+                    "AccountID",
+                    "AccountName",
+                    "Phone",
+                    "Type",
+                    "Amount",
+                    "Note",
+                    "Date",
+                    "SavedDate",
+                    "SavedTime",
+                    "DateMillis",
+                    "CreatedAtMillis",
+                    "UpdatedAtMillis"
+                )
+                val txRows = dueTransactions.map { tx ->
+                    val acc = accById[tx.accountId]
+                    val savedAt = tx.createdAtMillis.takeIf { it > 0L }
+                        ?: tx.dateMillis.takeIf { it > 0L }
+                        ?: exportedAtMillis
+                    listOf(
+                        CellValue.Text(tx.id),
+                        CellValue.Text(tx.accountId),
+                        CellValue.Text(acc?.name.orEmpty()),
+                        CellValue.Text(acc?.phone.orEmpty()),
+                        CellValue.Text(tx.type.wireValue),
+                        CellValue.Number(tx.amount),
+                        CellValue.Text(tx.note),
+                        CellValue.Text(dateFmt.format(Date(tx.dateMillis))),
+                        CellValue.Text(dateFmt.format(Date(savedAt))),
+                        CellValue.Text(savedTimeFmt.format(Date(savedAt))),
+                        CellValue.Number(tx.dateMillis),
+                        CellValue.Number(tx.createdAtMillis),
+                        CellValue.Number(tx.updatedAtMillis)
+                    )
+                }
+                add(SheetSpec("Dues_Entries", txHeaders, txRows))
+            }
+        }
 
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zip ->
@@ -199,12 +278,28 @@ object LocalBackupManager {
         val sharedStrings = entries["xl/sharedstrings.xml"]?.let(::parseSharedStrings) ?: emptyList()
         val sheetPathsByName = resolveSheetPaths(entries)
 
-        val ledgerTable = (resolveSheetBytes(
+        val duesAccountsTable = resolveSheetBytes(
+            entries,
+            sheetPathsByName,
+            listOf("dues_accounts", "due_accounts", "duesaccounts"),
+            null
+        )?.let { parseWorksheetRows(it, sharedStrings) } ?: emptyList()
+        val duesTxTable = resolveSheetBytes(
+            entries,
+            sheetPathsByName,
+            listOf("dues_entries", "dues_transactions", "due_transactions", "duesentries"),
+            null
+        )?.let { parseWorksheetRows(it, sharedStrings) } ?: emptyList()
+
+        val hasDuesSheets = duesAccountsTable.isNotEmpty() || duesTxTable.isNotEmpty()
+        val explicitLedgerBytes = resolveSheetBytes(
             entries,
             sheetPathsByName,
             listOf("ledger_entries", "lifeline", "activities", "ledger", "sheet1"),
-            1
-        ) ?: sheetPathsByName.values.firstOrNull()?.let { entries[it] })
+            if (hasDuesSheets) null else 1
+        ) ?: if (!hasDuesSheets) sheetPathsByName.values.firstOrNull()?.let { entries[it] } else null
+
+        val ledgerTable = explicitLedgerBytes
             ?.let { parseWorksheetRows(it, sharedStrings) }
             ?: emptyList()
         val familiesTable = resolveSheetBytes(entries, sheetPathsByName, listOf("families"), null)
@@ -217,7 +312,13 @@ object LocalBackupManager {
             ?.let { parseWorksheetRows(it, sharedStrings) }
             ?: emptyList()
 
-        if (ledgerTable.isEmpty() && familiesTable.isEmpty() && categoriesTable.isEmpty() && eventsTable.isEmpty()) {
+        if (ledgerTable.isEmpty() &&
+            familiesTable.isEmpty() &&
+            categoriesTable.isEmpty() &&
+            eventsTable.isEmpty() &&
+            duesAccountsTable.isEmpty() &&
+            duesTxTable.isEmpty()
+        ) {
             error("No valid Family Events sheets found inside this Excel (.xlsx) file.")
         }
 
@@ -330,12 +431,92 @@ object LocalBackupManager {
             )
         }
 
+        val parsedDueAccounts = rowsToMaps(duesAccountsTable).mapNotNull { row ->
+            val name = row.cell("name", "accountname")
+            if (name.isBlank()) return@mapNotNull null
+            val createdMs = resolveRowSavedDateTimeMillisOrNull(
+                rawDate = row.cell("createddate"),
+                rawTime = row.cell("createdtime"),
+                rawCombined = "",
+                rawMillis = row.cellLong("createdatmillis", -1L)
+            ) ?: nowMillis
+            val updatedMs = row.cellLong("updatedatmillis", -1L).takeIf { it > 0L } ?: createdMs
+            DueAccount(
+                id = row.cell("accountid", "id").ifBlank { UUID.randomUUID().toString() },
+                name = name,
+                phone = row.cell("phone"),
+                note = row.cell("address", "note"),
+                createdAtMillis = createdMs,
+                updatedAtMillis = updatedMs
+            )
+        }.toMutableList()
+
+        val parsedDueTxs = rowsToMaps(duesTxTable).mapNotNull { row ->
+            val amount = row.cellLong("amount", 0L).coerceAtLeast(0L)
+            if (amount <= 0L) return@mapNotNull null
+            val rawAccId = row.cell("accountid")
+            val accName = row.cell("accountname", "name")
+            val accPhone = row.cell("phone")
+            var resolvedAccId = parsedDueAccounts.firstOrNull { acc ->
+                (rawAccId.isNotBlank() && acc.id == rawAccId) ||
+                    (accName.isNotBlank() && DuesIdentityMatcher.areSameDueAccount(
+                        acc,
+                        DueAccount(name = accName, phone = accPhone)
+                    ))
+            }?.id
+
+            if (resolvedAccId == null && accName.isNotBlank()) {
+                val createdAcc = DueAccount(
+                    id = rawAccId.ifBlank { UUID.randomUUID().toString() },
+                    name = accName,
+                    phone = accPhone,
+                    createdAtMillis = nowMillis,
+                    updatedAtMillis = nowMillis
+                )
+                parsedDueAccounts.add(createdAcc)
+                resolvedAccId = createdAcc.id
+            }
+            val finalAccId = resolvedAccId ?: rawAccId.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+
+            val rawType = row.cell("type").lowercase(Locale.ENGLISH)
+            val resolvedType = when {
+                rawType in listOf("you_got", "got", "received", "لیا", "آپ نے لیے") -> DueTransactionType.YOU_GOT
+                else -> DueTransactionType.fromWire(row.cell("type").ifBlank { "YOU_GAVE" })
+            }
+            val txDateMillis = resolveRowEventDateMillis(
+                rawDate = row.cell("date", "entrydate"),
+                rawMillis = row.cellLong("datemillis", -1L),
+                displayFmt = dateFmt,
+                fallbackMillis = nowMillis
+            )
+            val createdMs = resolveRowSavedDateTimeMillisOrNull(
+                rawDate = row.cell("saveddate"),
+                rawTime = row.cell("savedtime"),
+                rawCombined = "",
+                rawMillis = row.cellLong("createdatmillis", -1L)
+            ) ?: txDateMillis
+            val updatedMs = row.cellLong("updatedatmillis", -1L).takeIf { it > 0L } ?: createdMs
+
+            DueTransaction(
+                id = row.cell("transactionid", "id").ifBlank { UUID.randomUUID().toString() },
+                accountId = finalAccId,
+                type = resolvedType,
+                amount = amount,
+                note = row.cell("note", "details"),
+                dateMillis = txDateMillis,
+                createdAtMillis = createdMs,
+                updatedAtMillis = updatedMs
+            )
+        }
+
         return LocalBackupPayload(
             categories = categories,
             families = families,
             activities = activities,
             events = events,
-            exportedAtMillis = nowMillis
+            exportedAtMillis = nowMillis,
+            dueAccounts = parsedDueAccounts,
+            dueTransactions = parsedDueTxs
         )
     }
 
@@ -344,11 +525,13 @@ object LocalBackupManager {
         categories: List<ActivityCategory>,
         families: List<FamilyProfile>,
         activities: List<ActivityRecord>,
-        events: List<EventEntry>
+        events: List<EventEntry>,
+        dueAccounts: List<DueAccount> = emptyList(),
+        dueTransactions: List<DueTransaction> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "LifeLine")
-        root.put("version", 4)
+        root.put("version", 5)
         root.put("mode", "offline")
         root.put("exportedAtMillis", exportedAtMillis)
 
@@ -426,6 +609,38 @@ object LocalBackupManager {
             )
         }
         root.put("events", eventsArray)
+
+        val dueAccArray = JSONArray()
+        dueAccounts.forEach { acc ->
+            dueAccArray.put(
+                JSONObject().apply {
+                    put("id", acc.id)
+                    put("name", acc.name)
+                    put("phone", acc.phone)
+                    put("note", acc.note)
+                    put("createdAtMillis", acc.createdAtMillis)
+                    put("updatedAtMillis", acc.updatedAtMillis)
+                }
+            )
+        }
+        root.put("dueAccounts", dueAccArray)
+
+        val dueTxArray = JSONArray()
+        dueTransactions.forEach { tx ->
+            dueTxArray.put(
+                JSONObject().apply {
+                    put("id", tx.id)
+                    put("accountId", tx.accountId)
+                    put("type", tx.type.wireValue)
+                    put("amount", tx.amount)
+                    put("note", tx.note)
+                    put("dateMillis", tx.dateMillis)
+                    put("createdAtMillis", tx.createdAtMillis)
+                    put("updatedAtMillis", tx.updatedAtMillis)
+                }
+            )
+        }
+        root.put("dueTransactions", dueTxArray)
 
         return root.toString(2)
     }
@@ -517,12 +732,58 @@ object LocalBackupManager {
             }
         }
 
+        val dueAccounts = buildList {
+            val arr = root.optJSONArray("dueAccounts") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("name").trim()
+                if (name.isEmpty()) continue
+                val createdAt = obj.optLong("createdAtMillis", exportedAt)
+                add(
+                    DueAccount(
+                        id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        name = name,
+                        phone = obj.optString("phone"),
+                        note = obj.optString("note"),
+                        createdAtMillis = createdAt,
+                        updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
+                    )
+                )
+            }
+        }
+
+        val validDueAccIds = dueAccounts.map { it.id }.toSet()
+        val dueTransactions = buildList {
+            val arr = root.optJSONArray("dueTransactions") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val accountId = obj.optString("accountId")
+                val amount = obj.optLong("amount", 0L).coerceAtLeast(0L)
+                if (accountId.isBlank() || accountId !in validDueAccIds || amount <= 0L) continue
+                val createdAt = obj.optLong("createdAtMillis", exportedAt)
+                add(
+                    DueTransaction(
+                        id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        accountId = accountId,
+                        type = DueTransactionType.fromWire(obj.optString("type")),
+                        amount = amount,
+                        note = obj.optString("note"),
+                        dateMillis = obj.optLong("dateMillis", createdAt),
+                        createdAtMillis = createdAt,
+                        updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
+                    )
+                )
+            }
+        }
+
         return LocalBackupPayload(
             categories = categories,
             families = families,
             activities = activities,
             events = events,
-            exportedAtMillis = exportedAt
+            exportedAtMillis = exportedAt,
+            dueAccounts = dueAccounts,
+            dueTransactions = dueTransactions
         )
     }
 

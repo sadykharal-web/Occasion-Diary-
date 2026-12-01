@@ -14,6 +14,12 @@ import com.example.data.DuesKhataSnapshot
 import com.example.data.DuesLedgerCalculator
 import com.example.data.DuesOverallSummary
 import com.example.data.DuesStorage
+import com.example.data.TrashStorage
+import com.example.data.TrashedItem
+import com.example.data.TrashedItemType
+import com.example.ui.components.formatNeondraAmount
+import com.example.ui.theme.AppLanguage
+import com.example.ui.theme.AppLanguagePreferences
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.Job
@@ -126,13 +132,21 @@ class DuesViewModel(
         return savedAccount
     }
 
-    fun deleteAccount(context: Context, accountId: String) {
+    fun deleteAccount(
+        context: Context,
+        accountId: String,
+        onMovedToTrash: (trashId: String, message: String) -> Unit = { _, _ -> }
+    ) {
         val appContext = context.applicationContext
+        var removedAccount: DueAccount? = null
+        var removedTxs: List<DueTransaction> = emptyList()
         var removedTxIds: List<String> = emptyList()
         val pendingIds = listOf(accountId, CloudSyncMappers.toFirestoreDocId(accountId))
         DuesStorage.markPendingCloudDeletions(accountIds = pendingIds)
         DuesStorage.updateSnapshot(appContext) { current ->
-            removedTxIds = current.transactions.filter { it.accountId == accountId }.map { it.id }
+            removedAccount = current.accounts.firstOrNull { it.id == accountId }
+            removedTxs = current.transactions.filter { it.accountId == accountId }
+            removedTxIds = removedTxs.map { it.id }
             if (removedTxIds.isNotEmpty()) {
                 val txPending = removedTxIds.flatMap { listOf(it, CloudSyncMappers.toFirestoreDocId(it)) }
                 DuesStorage.markPendingCloudDeletions(txIds = txPending)
@@ -141,6 +155,28 @@ class DuesViewModel(
                 accounts = current.accounts.filterNot { it.id == accountId },
                 transactions = current.transactions.filterNot { it.accountId == accountId }
             )
+        }
+        val archivedAcc = removedAccount
+        if (archivedAcc != null) {
+            val lang = AppLanguagePreferences.getLanguage(appContext)
+            val trashed = TrashedItem(
+                itemType = TrashedItemType.DUE_ACCOUNT,
+                title = archivedAcc.name,
+                subtitle = if (lang == AppLanguage.URDU) {
+                    "${removedTxs.size} اینٹریاں • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•')
+                } else {
+                    "${removedTxs.size} entries • ${archivedAcc.phone.ifBlank { archivedAcc.note }}".trim(' ', '•')
+                },
+                dueAccounts = listOf(archivedAcc),
+                dueTransactions = removedTxs
+            )
+            TrashStorage.addItem(appContext, trashed)
+            val msg = if (lang == AppLanguage.URDU) {
+                "\"${archivedAcc.name}\" ٹراش میں منتقل کر دیا گیا"
+            } else {
+                "\"${archivedAcc.name}\" moved to Trash."
+            }
+            onMovedToTrash(trashed.trashId, msg)
         }
         if (shouldAutoSync(appContext)) {
             viewModelScope.launch {
@@ -160,22 +196,29 @@ class DuesViewModel(
         type: DueTransactionType,
         amount: Long,
         note: String,
-        dateMillis: Long
+        dateMillis: Long,
+        receiptPath: String = ""
     ) {
         if (amount <= 0L) return
         val appContext = context.applicationContext
         val now = System.currentTimeMillis()
         var savedTx: DueTransaction? = null
         var updatedAccount: DueAccount? = null
+        var replacedReceiptPath: String? = null
         DuesStorage.updateSnapshot(appContext) { current ->
             val existing = transactionId?.let { id -> current.transactions.firstOrNull { it.id == id } }
+            val cleanReceipt = receiptPath.trim()
+            if (existing != null && existing.receiptPath.isNotBlank() && existing.receiptPath != cleanReceipt) {
+                replacedReceiptPath = existing.receiptPath
+            }
             val tx = if (existing != null) {
                 existing.copy(
                     type = type,
                     amount = amount,
                     note = note.trim(),
                     dateMillis = dateMillis,
-                    updatedAtMillis = now
+                    updatedAtMillis = now,
+                    receiptPath = cleanReceipt
                 )
             } else {
                 DueTransaction(
@@ -186,7 +229,8 @@ class DuesViewModel(
                     note = note.trim(),
                     dateMillis = dateMillis,
                     createdAtMillis = now,
-                    updatedAtMillis = now
+                    updatedAtMillis = now,
+                    receiptPath = cleanReceipt
                 )
             }
             savedTx = tx
@@ -204,6 +248,9 @@ class DuesViewModel(
             }
             current.copy(accounts = nextAccounts, transactions = nextTransactions)
         }
+        replacedReceiptPath?.let { oldPath ->
+            DuesStorage.cleanupOrphanedReceipt(appContext, oldPath)
+        }
         val txToSync = savedTx
         val accToSync = updatedAccount
         if (txToSync != null && shouldAutoSync(appContext)) {
@@ -216,17 +263,25 @@ class DuesViewModel(
         }
     }
 
-    fun deleteTransaction(context: Context, transactionId: String) {
+    fun deleteTransaction(
+        context: Context,
+        transactionId: String,
+        onMovedToTrash: (trashId: String, message: String) -> Unit = { _, _ -> }
+    ) {
         val appContext = context.applicationContext
         val now = System.currentTimeMillis()
         val pendingTxIds = listOf(transactionId, CloudSyncMappers.toFirestoreDocId(transactionId))
         var updatedAccount: DueAccount? = null
+        var removedTx: DueTransaction? = null
+        var parentAccountName = ""
         DuesStorage.markPendingCloudDeletions(txIds = pendingTxIds)
         DuesStorage.updateSnapshot(appContext) { current ->
             val target = current.transactions.firstOrNull { it.id == transactionId }
             if (target == null) {
                 current
             } else {
+                removedTx = target
+                parentAccountName = current.accounts.firstOrNull { it.id == target.accountId }?.name.orEmpty()
                 val nextAccounts = current.accounts.map { acc ->
                     if (acc.id == target.accountId) {
                         acc.copy(updatedAtMillis = now).also { updatedAccount = it }
@@ -239,6 +294,35 @@ class DuesViewModel(
                     transactions = current.transactions.filterNot { it.id == transactionId }
                 )
             }
+        }
+        val archivedTx = removedTx
+        if (archivedTx != null) {
+            val lang = AppLanguagePreferences.getLanguage(appContext)
+            val directionLabel = if (archivedTx.type == DueTransactionType.YOU_GAVE) {
+                if (lang == AppLanguage.URDU) "دیا" else "You Gave"
+            } else {
+                if (lang == AppLanguage.URDU) "لیا" else "You Got"
+            }
+            val title = buildString {
+                if (parentAccountName.isNotBlank()) {
+                    append(parentAccountName)
+                    append(" • ")
+                }
+                append(formatNeondraAmount(archivedTx.amount))
+            }
+            val trashed = TrashedItem(
+                itemType = TrashedItemType.DUE_TRANSACTION,
+                title = title,
+                subtitle = "$directionLabel${archivedTx.note.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()}",
+                dueTransactions = listOf(archivedTx)
+            )
+            TrashStorage.addItem(appContext, trashed)
+            val msg = if (lang == AppLanguage.URDU) {
+                "ڈیوز اینٹری ٹراش میں منتقل کر دی گئی"
+            } else {
+                "Dues entry moved to Trash."
+            }
+            onMovedToTrash(trashed.trashId, msg)
         }
         val accToSync = updatedAccount
         if (shouldAutoSync(appContext)) {

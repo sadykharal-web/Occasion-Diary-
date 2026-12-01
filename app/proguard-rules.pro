@@ -1,21 +1,35 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+-keepattributes SourceFile,LineNumberTable
+-keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# App data models, Room entities/DAOs, ViewModels, and JSON storage helpers
+-keep class com.example.data.** { *; }
+-keep class com.example.cloud.** { *; }
+-keep class com.example.drive.** { *; }
+-keep class com.example.security.** { *; }
+-keep class com.example.ui.viewmodel.** { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep AndroidManifest components and FileProvider
+-keep class * extends android.app.Activity
+-keep class * extends android.content.BroadcastReceiver
+-keep class * extends android.app.Application
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep SAX XML handlers used in LocalBackupManager (.xlsx parser)
+-keep class * extends org.xml.sax.helpers.DefaultHandler {
+    <methods>;
+}
+
+# Firebase / Firestore / Auth / Credential Manager
+-dontwarn com.google.errorprone.annotations.**
+-dontwarn javax.annotation.**
+-dontwarn org.codehaus.mojo.animal_sniffer.**
+-dontwarn com.google.firebase.**
+-dontwarn com.google.android.gms.**
+-dontwarn androidx.credentials.**
+
+# Kotlin Coroutines
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-keepclassmembernames class kotlinx.** {
+    volatile <fields>;
+}
+

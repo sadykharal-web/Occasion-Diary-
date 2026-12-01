@@ -1,6 +1,10 @@
 package com.example.data
 
 import android.content.Context
+import com.example.ui.theme.AppLanguage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -9,7 +13,17 @@ import java.util.UUID
 enum class TrashedItemType(val wireValue: String, val displayLabel: String) {
     ACTIVITY("ACTIVITY", "Entry"),
     FAMILY("FAMILY", "Family"),
-    EVENT_GROUP("EVENT_GROUP", "Event");
+    EVENT_GROUP("EVENT_GROUP", "Event"),
+    DUE_ACCOUNT("DUE_ACCOUNT", "Dues Khata"),
+    DUE_TRANSACTION("DUE_TRANSACTION", "Dues Entry");
+
+    fun localizedLabel(language: AppLanguage): String = when (this) {
+        ACTIVITY -> if (language == AppLanguage.URDU) "اینٹری" else "Entry"
+        FAMILY -> if (language == AppLanguage.URDU) "فیملی" else "Family"
+        EVENT_GROUP -> if (language == AppLanguage.URDU) "ایونٹ" else "Event"
+        DUE_ACCOUNT -> if (language == AppLanguage.URDU) "ڈیوز کھاتہ" else "Dues Khata"
+        DUE_TRANSACTION -> if (language == AppLanguage.URDU) "ڈیوز اینٹری" else "Dues Entry"
+    }
 
     companion object {
         fun fromWire(raw: String): TrashedItemType {
@@ -27,7 +41,9 @@ data class TrashedItem(
     val expiresAtMillis: Long = System.currentTimeMillis() + TrashStorage.RETENTION_MILLIS,
     val activities: List<ActivityRecord> = emptyList(),
     val families: List<FamilyProfile> = emptyList(),
-    val events: List<EventEntry> = emptyList()
+    val events: List<EventEntry> = emptyList(),
+    val dueAccounts: List<DueAccount> = emptyList(),
+    val dueTransactions: List<DueTransaction> = emptyList()
 ) {
     fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int {
         val diff = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
@@ -40,35 +56,88 @@ object TrashStorage {
     const val RETENTION_DAYS = 30L
     const val RETENTION_MILLIS = RETENTION_DAYS * 86_400_000L
 
+    private val lock = Any()
+    private val _itemsFlow = MutableStateFlow<List<TrashedItem>>(emptyList())
+
+    fun observeItems(context: Context): StateFlow<List<TrashedItem>> {
+        loadValidItems(context)
+        return _itemsFlow.asStateFlow()
+    }
+
     fun loadValidItems(context: Context, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        synchronized(lock) {
+            return loadValidItemsLocked(context, nowMillis).also { _itemsFlow.value = it }
+        }
+    }
+
+    private fun loadValidItemsLocked(context: Context, nowMillis: Long): List<TrashedItem> {
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         if (!file.exists()) return emptyList()
         val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
         if (raw.isBlank()) return emptyList()
-        val parsed = filterNonExpired(parseJsonArray(raw), nowMillis)
-        saveAllItems(context, parsed)
+        val all = parseJsonArray(raw)
+        val parsed = filterNonExpired(all, nowMillis)
+        val validIds = parsed.map { it.trashId }.toSet()
+        val expired = all.filter { it.trashId !in validIds }
+        if (expired.isNotEmpty()) {
+            expired.flatMap { it.dueTransactions }.forEach { tx ->
+                if (tx.receiptPath.isNotBlank()) {
+                    DuesStorage.deleteReceiptFile(tx.receiptPath)
+                }
+            }
+            saveAllItemsLocked(context, parsed)
+        }
         return parsed
     }
 
     fun addItem(context: Context, item: TrashedItem, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
-        val current = loadValidItems(context, nowMillis).toMutableList()
-        current.add(0, item)
-        saveAllItems(context, current)
-        return current
-    }
-
-    fun removeItem(context: Context, trashId: String, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
-        val updated = loadValidItems(context, nowMillis).filterNot { it.trashId == trashId }
-        saveAllItems(context, updated)
-        return updated
-    }
-
-    fun clearAll(context: Context): List<TrashedItem> {
-        val file = File(context.applicationContext.filesDir, FILE_NAME)
-        if (file.exists()) {
-            runCatching { file.delete() }
+        synchronized(lock) {
+            val current = loadValidItemsLocked(context, nowMillis).toMutableList()
+            current.add(0, item)
+            saveAllItemsLocked(context, current)
+            _itemsFlow.value = current
+            return current
         }
-        return emptyList()
+    }
+
+    fun removeItem(
+        context: Context,
+        trashId: String,
+        nowMillis: Long = System.currentTimeMillis(),
+        deleteReceipts: Boolean = true
+    ): List<TrashedItem> {
+        synchronized(lock) {
+            val current = loadValidItemsLocked(context, nowMillis)
+            val removed = current.filter { it.trashId == trashId }
+            val updated = current.filterNot { it.trashId == trashId }
+            saveAllItemsLocked(context, updated)
+            _itemsFlow.value = updated
+            if (deleteReceipts) {
+                removed.flatMap { it.dueTransactions }.forEach { tx ->
+                    if (tx.receiptPath.isNotBlank()) {
+                        DuesStorage.deleteReceiptFile(tx.receiptPath)
+                    }
+                }
+            }
+            return updated
+        }
+    }
+
+    fun clearAll(context: Context, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        synchronized(lock) {
+            val current = loadValidItemsLocked(context, nowMillis)
+            current.flatMap { it.dueTransactions }.forEach { tx ->
+                if (tx.receiptPath.isNotBlank()) {
+                    DuesStorage.deleteReceiptFile(tx.receiptPath)
+                }
+            }
+            val file = File(context.applicationContext.filesDir, FILE_NAME)
+            if (file.exists()) {
+                runCatching { file.delete() }
+            }
+            _itemsFlow.value = emptyList()
+            return emptyList()
+        }
     }
 
     fun filterNonExpired(items: List<TrashedItem>, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
@@ -77,7 +146,7 @@ object TrashStorage {
             .sortedByDescending { it.deletedAtMillis }
     }
 
-    private fun saveAllItems(context: Context, items: List<TrashedItem>) {
+    private fun saveAllItemsLocked(context: Context, items: List<TrashedItem>) {
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         val array = JSONArray()
         items.forEach { array.put(itemToJson(it)) }
@@ -107,6 +176,8 @@ object TrashStorage {
             put("activities", JSONArray().apply { item.activities.forEach { put(activityToJson(it)) } })
             put("families", JSONArray().apply { item.families.forEach { put(familyToJson(it)) } })
             put("events", JSONArray().apply { item.events.forEach { put(eventToJson(it)) } })
+            put("dueAccounts", JSONArray().apply { item.dueAccounts.forEach { put(dueAccountToJson(it)) } })
+            put("dueTransactions", JSONArray().apply { item.dueTransactions.forEach { put(dueTransactionToJson(it)) } })
         }
     }
 
@@ -120,6 +191,12 @@ object TrashStorage {
         val evts = obj.optJSONArray("events")?.let { arr ->
             (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToEvent) }
         } ?: emptyList()
+        val dueAccs = obj.optJSONArray("dueAccounts")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToDueAccount) }
+        } ?: emptyList()
+        val dueTxs = obj.optJSONArray("dueTransactions")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToDueTransaction) }
+        } ?: emptyList()
 
         return TrashedItem(
             trashId = obj.optString("trashId").ifBlank { UUID.randomUUID().toString() },
@@ -130,9 +207,57 @@ object TrashStorage {
             expiresAtMillis = obj.optLong("expiresAtMillis", System.currentTimeMillis() + RETENTION_MILLIS),
             activities = acts,
             families = fams,
-            events = evts
+            events = evts,
+            dueAccounts = dueAccs,
+            dueTransactions = dueTxs
         )
     }
+
+    private fun dueAccountToJson(a: DueAccount): JSONObject = JSONObject().apply {
+        put("id", a.id)
+        put("userId", a.userId)
+        put("name", a.name)
+        put("phone", a.phone)
+        put("note", a.note)
+        put("createdAtMillis", a.createdAtMillis)
+        put("updatedAtMillis", a.updatedAtMillis)
+    }
+
+    private fun jsonToDueAccount(o: JSONObject): DueAccount = DueAccount(
+        id = o.optString("id"),
+        userId = o.optString("userId"),
+        name = o.optString("name"),
+        phone = o.optString("phone"),
+        note = o.optString("note"),
+        createdAtMillis = o.optLong("createdAtMillis"),
+        updatedAtMillis = o.optLong("updatedAtMillis")
+    )
+
+    private fun dueTransactionToJson(t: DueTransaction): JSONObject = JSONObject().apply {
+        put("id", t.id)
+        put("userId", t.userId)
+        put("accountId", t.accountId)
+        put("type", t.type.wireValue)
+        put("amount", t.amount)
+        put("note", t.note)
+        put("dateMillis", t.dateMillis)
+        put("createdAtMillis", t.createdAtMillis)
+        put("updatedAtMillis", t.updatedAtMillis)
+        put("receiptPath", t.receiptPath)
+    }
+
+    private fun jsonToDueTransaction(o: JSONObject): DueTransaction = DueTransaction(
+        id = o.optString("id"),
+        userId = o.optString("userId"),
+        accountId = o.optString("accountId"),
+        type = DueTransactionType.fromWire(o.optString("type")),
+        amount = o.optLong("amount"),
+        note = o.optString("note"),
+        dateMillis = o.optLong("dateMillis"),
+        createdAtMillis = o.optLong("createdAtMillis"),
+        updatedAtMillis = o.optLong("updatedAtMillis"),
+        receiptPath = o.optString("receiptPath")
+    )
 
     private fun activityToJson(a: ActivityRecord): JSONObject = JSONObject().apply {
         put("id", a.id)

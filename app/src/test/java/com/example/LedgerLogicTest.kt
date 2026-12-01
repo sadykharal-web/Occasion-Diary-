@@ -1709,6 +1709,135 @@ class LedgerLogicTest {
         assertEquals(2, backupPlan.dueAccounts.size)
         assertEquals(2, backupPlan.dueTransactions.size)
     }
+
+    @Test
+    fun `LocalBackupManager exports and round-trips Dues Khata accounts and entries in Excel xlsx`() {
+        val acc = com.example.data.DueAccount(
+            id = "due_acc_1",
+            name = "Haji Traders",
+            phone = "03001234567",
+            note = "Main Bazar, Lahore",
+            createdAtMillis = 1764000000000L,
+            updatedAtMillis = 1764000500000L
+        )
+        val txGave = com.example.data.DueTransaction(
+            id = "due_tx_1",
+            accountId = "due_acc_1",
+            type = com.example.data.DueTransactionType.YOU_GAVE,
+            amount = 15000L,
+            note = "Cash udhar",
+            dateMillis = 1764000000000L,
+            createdAtMillis = 1764000100000L,
+            updatedAtMillis = 1764000100000L
+        )
+        val txGot = com.example.data.DueTransaction(
+            id = "due_tx_2",
+            accountId = "due_acc_1",
+            type = com.example.data.DueTransactionType.YOU_GOT,
+            amount = 5000L,
+            note = "Partial wapsi",
+            dateMillis = 1764086400000L,
+            createdAtMillis = 1764086500000L,
+            updatedAtMillis = 1764086500000L
+        )
+
+        val xlsxBytes = com.example.drive.LocalBackupManager.serializeBackupXlsxToBytes(
+            exportedAtMillis = 1764087000000L,
+            categories = emptyList(),
+            families = emptyList(),
+            activities = emptyList(),
+            events = emptyList(),
+            dueAccounts = listOf(acc),
+            dueTransactions = listOf(txGave, txGot)
+        )
+
+        val restored = com.example.drive.LocalBackupManager.parseBackupAuto(xlsxBytes)
+        assertTrue(restored.activities.isEmpty())
+        assertEquals(1, restored.dueAccounts.size)
+        assertEquals("Haji Traders", restored.dueAccounts.first().name)
+        assertEquals("03001234567", restored.dueAccounts.first().phone)
+        assertEquals("Main Bazar, Lahore", restored.dueAccounts.first().note)
+        assertEquals(2, restored.dueTransactions.size)
+        assertEquals(15000L, restored.dueTransactions[0].amount)
+        assertEquals(com.example.data.DueTransactionType.YOU_GAVE, restored.dueTransactions[0].type)
+        assertEquals(5000L, restored.dueTransactions[1].amount)
+        assertEquals(com.example.data.DueTransactionType.YOU_GOT, restored.dueTransactions[1].type)
+    }
+
+    @Test
+    fun `AppLockManager hashPinWithRandomSalt produces distinct salted hashes and verifies accurately`() {
+        val h1 = com.example.security.AppLockManager.hashPinWithRandomSalt("2580")
+        val h2 = com.example.security.AppLockManager.hashPinWithRandomSalt("2580")
+        assertTrue(h1.startsWith("v2:"))
+        assertTrue(h2.startsWith("v2:"))
+        assertNotEquals(h1, h2)
+        assertTrue(com.example.security.AppLockManager.verifyPinHash("2580", h1))
+        assertTrue(com.example.security.AppLockManager.verifyPinHash(" 2580 ", h2))
+        assertFalse(com.example.security.AppLockManager.verifyPinHash("1234", h1))
+        assertFalse(com.example.security.AppLockManager.verifyPinHash("", h1))
+    }
+
+    @Test
+    fun `TrashedItemType localizedLabel returns accurate Urdu and English labels for Dues items`() {
+        assertEquals(
+            "ڈیوز کھاتہ",
+            com.example.data.TrashedItemType.DUE_ACCOUNT.localizedLabel(com.example.ui.theme.AppLanguage.URDU)
+        )
+        assertEquals(
+            "ڈیوز اینٹری",
+            com.example.data.TrashedItemType.DUE_TRANSACTION.localizedLabel(com.example.ui.theme.AppLanguage.URDU)
+        )
+        assertEquals(
+            "Dues Khata",
+            com.example.data.TrashedItemType.DUE_ACCOUNT.localizedLabel(com.example.ui.theme.AppLanguage.ENGLISH)
+        )
+        assertEquals(
+            "Dues Entry",
+            com.example.data.TrashedItemType.DUE_TRANSACTION.localizedLabel(com.example.ui.theme.AppLanguage.ENGLISH)
+        )
+    }
+
+    @Test
+    fun `DuesIdentityMatcher preserves local receiptPath across cloud sync merge`() {
+        val localAcc = com.example.data.DueAccount(
+            id = "acc_1",
+            name = "Karim Store",
+            phone = "03001112233",
+            updatedAtMillis = 1000L
+        )
+        val localTx = com.example.data.DueTransaction(
+            id = "tx_1",
+            accountId = "acc_1",
+            type = com.example.data.DueTransactionType.YOU_GAVE,
+            amount = 2000L,
+            dateMillis = 1000L,
+            createdAtMillis = 1000L,
+            updatedAtMillis = 1000L,
+            receiptPath = "/data/user/0/app/files/dues_receipts/receipt_1.jpg"
+        )
+        val newerCloudTx = localTx.copy(
+            note = "Updated remotely",
+            updatedAtMillis = 5000L,
+            receiptPath = ""
+        )
+        val merged = com.example.data.DuesIdentityMatcher.applyCloudSyncToSnapshot(
+            current = com.example.data.DuesKhataSnapshot(
+                accounts = listOf(localAcc),
+                transactions = listOf(localTx)
+            ),
+            accountsToPull = emptyList(),
+            transactionsToPull = listOf(newerCloudTx),
+            localAccountIdRemaps = emptyMap(),
+            localTransactionIdRemaps = emptyMap()
+        )
+        assertEquals(1, merged.transactions.size)
+        assertEquals("Updated remotely", merged.transactions.first().note)
+        assertEquals(
+            "/data/user/0/app/files/dues_receipts/receipt_1.jpg",
+            merged.transactions.first().receiptPath
+        )
+    }
 }
+
 
 

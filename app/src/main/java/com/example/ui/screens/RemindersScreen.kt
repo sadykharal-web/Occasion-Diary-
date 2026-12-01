@@ -241,7 +241,11 @@ fun RemindersScreen(
                                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
                             ) {
                                 Text(
-                                    text = if (isDarkMode) "Dark" else "Light",
+                                    text = if (lang == AppLanguage.URDU) {
+                                        if (isDarkMode) "ڈارک" else "لائٹ"
+                                    } else {
+                                        if (isDarkMode) "Dark" else "Light"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isDarkMode) {
@@ -554,7 +558,11 @@ fun RemindersScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Saved locally • ${activities.size} entries, $familiesCount families",
+                                text = if (lang == AppLanguage.URDU) {
+                                    "مقامی طور پر محفوظ • ${activities.size} اینٹریاں، $familiesCount خاندان، $eventsCount ایونٹس"
+                                } else {
+                                    "Saved locally • ${activities.size} entries, $familiesCount families"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -590,15 +598,23 @@ fun RemindersScreen(
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "Excel Backup & Restore",
+                                    text = strings.excelBackupTitle,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     text = if (backupStatus.lastBackupMillis > 0L) {
-                                        "Last backup: ${formatDisplayDate(backupStatus.lastBackupMillis)} • ${formatDisplayTime(backupStatus.lastBackupMillis)}"
+                                        if (lang == AppLanguage.URDU) {
+                                            "آخری بیک اپ: ${formatDisplayDate(backupStatus.lastBackupMillis)} • ${formatDisplayTime(backupStatus.lastBackupMillis)}"
+                                        } else {
+                                            "Last backup: ${formatDisplayDate(backupStatus.lastBackupMillis)} • ${formatDisplayTime(backupStatus.lastBackupMillis)}"
+                                        }
                                     } else {
-                                        "Export or restore an Excel (.xlsx) backup file on your device anytime."
+                                        if (lang == AppLanguage.URDU) {
+                                            "ایونٹس، فیملیز اور ڈیوز کھاتہ سمیت ایکسل (.xlsx) بیک اپ محفوظ یا بحال کریں"
+                                        } else {
+                                            "Export or restore Excel (.xlsx) backup including Events, Families & Dues Khata."
+                                        }
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -643,7 +659,7 @@ fun RemindersScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Backup")
+                                Text(strings.backupButton)
                             }
 
                             OutlinedButton(
@@ -661,7 +677,7 @@ fun RemindersScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Restore")
+                                Text(strings.restoreButton)
                             }
                         }
                     }
@@ -716,7 +732,11 @@ fun RemindersScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "$categoriesCount event types • Customize colors & icons",
+                                    text = if (lang == AppLanguage.URDU) {
+                                        "$categoriesCount اقسام • رنگ اور آئیکن تبدیل کریں"
+                                    } else {
+                                        "$categoriesCount event types • Customize colors & icons"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -762,7 +782,11 @@ fun RemindersScreen(
                                 modifier = Modifier.size(40.dp)
                             )
                             Text(
-                                text = "No active reminders or upcoming events yet",
+                                text = if (lang == AppLanguage.URDU) {
+                                    "ابھی کوئی فعال یاددہانی یا آنے والا ایونٹ نہیں ہے"
+                                } else {
+                                    "No active reminders or upcoming events yet"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
@@ -857,7 +881,10 @@ fun RemindersScreen(
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                             shape = RoundedCornerShape(8.dp)
                                         ) {
-                                            Text("Test Alert", style = MaterialTheme.typography.labelSmall)
+                                            Text(
+                                                text = if (lang == AppLanguage.URDU) "ٹیسٹ الرٹ" else "Test Alert",
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
                                         }
                                     }
                                 }
