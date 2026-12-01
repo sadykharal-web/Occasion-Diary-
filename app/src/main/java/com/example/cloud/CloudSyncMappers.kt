@@ -4,6 +4,10 @@ import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityIdentityMatcher
 import com.example.data.ActivityRecord
+import com.example.data.DueAccount
+import com.example.data.DueTransaction
+import com.example.data.DueTransactionType
+import com.example.data.DuesIdentityMatcher
 import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
@@ -19,10 +23,14 @@ data class CloudBundle(
     val categories: List<ActivityCategory> = emptyList(),
     val activities: List<ActivityRecord> = emptyList(),
     val events: List<EventEntry> = emptyList(),
+    val dueAccounts: List<DueAccount> = emptyList(),
+    val dueTransactions: List<DueTransaction> = emptyList(),
     val existingFamilyIds: Set<String> = emptySet(),
     val existingCategoryIds: Set<String> = emptySet(),
     val existingActivityIds: Set<String> = emptySet(),
-    val existingEventIds: Set<String> = emptySet()
+    val existingEventIds: Set<String> = emptySet(),
+    val existingDueAccountIds: Set<String> = emptySet(),
+    val existingDueTransactionIds: Set<String> = emptySet()
 )
 
 data class CloudSyncDiff(
@@ -34,24 +42,63 @@ data class CloudSyncDiff(
     val categoriesToPull: List<ActivityCategory>,
     val activitiesToPull: List<ActivityRecord>,
     val eventsToPull: List<EventEntry>,
+    val dueAccountsToPush: List<DueAccount> = emptyList(),
+    val dueTransactionsToPush: List<DueTransaction> = emptyList(),
+    val dueAccountsToPull: List<DueAccount> = emptyList(),
+    val dueTransactionsToPull: List<DueTransaction> = emptyList(),
     val localFamilyIdRemaps: Map<String, String> = emptyMap(),
     val localCategoryIdRemaps: Map<String, String> = emptyMap(),
     val localActivityIdRemaps: Map<String, String> = emptyMap(),
     val localEventIdRemaps: Map<String, String> = emptyMap(),
+    val localDueAccountIdRemaps: Map<String, String> = emptyMap(),
+    val localDueTransactionIdRemaps: Map<String, String> = emptyMap(),
     val cloudFamilyIdsToDelete: List<String> = emptyList(),
-    val cloudCategoryIdsToDelete: List<String> = emptyList()
+    val cloudCategoryIdsToDelete: List<String> = emptyList(),
+    val cloudDueAccountIdsToDelete: List<String> = emptyList(),
+    val cloudDueTransactionIdsToDelete: List<String> = emptyList()
 ) {
     val pushedCount: Int
-        get() = familiesToPush.size + categoriesToPush.size + activitiesToPush.size + eventsToPush.size
+        get() = familiesToPush.size +
+            categoriesToPush.size +
+            activitiesToPush.size +
+            eventsToPush.size +
+            dueAccountsToPush.size +
+            dueTransactionsToPush.size
 
     val pulledCount: Int
-        get() = familiesToPull.size + categoriesToPull.size + activitiesToPull.size + eventsToPull.size
+        get() = familiesToPull.size +
+            categoriesToPull.size +
+            activitiesToPull.size +
+            eventsToPull.size +
+            dueAccountsToPull.size +
+            dueTransactionsToPull.size
 
     val hasCloudDeletes: Boolean
-        get() = cloudFamilyIdsToDelete.isNotEmpty() || cloudCategoryIdsToDelete.isNotEmpty()
+        get() = cloudFamilyIdsToDelete.isNotEmpty() ||
+            cloudCategoryIdsToDelete.isNotEmpty() ||
+            cloudDueAccountIdsToDelete.isNotEmpty() ||
+            cloudDueTransactionIdsToDelete.isNotEmpty()
 
     val hasLocalRemaps: Boolean
         get() = localFamilyIdRemaps.isNotEmpty() ||
+            localCategoryIdRemaps.isNotEmpty() ||
+            localActivityIdRemaps.isNotEmpty() ||
+            localEventIdRemaps.isNotEmpty() ||
+            localDueAccountIdRemaps.isNotEmpty() ||
+            localDueTransactionIdRemaps.isNotEmpty()
+
+    val hasDuesPullOrRemap: Boolean
+        get() = dueAccountsToPull.isNotEmpty() ||
+            dueTransactionsToPull.isNotEmpty() ||
+            localDueAccountIdRemaps.isNotEmpty() ||
+            localDueTransactionIdRemaps.isNotEmpty()
+
+    val hasLedgerPullOrRemap: Boolean
+        get() = familiesToPull.isNotEmpty() ||
+            categoriesToPull.isNotEmpty() ||
+            activitiesToPull.isNotEmpty() ||
+            eventsToPull.isNotEmpty() ||
+            localFamilyIdRemaps.isNotEmpty() ||
             localCategoryIdRemaps.isNotEmpty() ||
             localActivityIdRemaps.isNotEmpty() ||
             localEventIdRemaps.isNotEmpty()
@@ -62,8 +109,12 @@ data class CloudBackupPlan(
     val categories: List<ActivityCategory>,
     val activities: List<ActivityRecord>,
     val events: List<EventEntry>,
+    val dueAccounts: List<DueAccount> = emptyList(),
+    val dueTransactions: List<DueTransaction> = emptyList(),
     val duplicateCloudFamilyIdsToDelete: List<String>,
-    val duplicateCloudCategoryIdsToDelete: List<String>
+    val duplicateCloudCategoryIdsToDelete: List<String>,
+    val duplicateCloudDueAccountIdsToDelete: List<String> = emptyList(),
+    val duplicateCloudDueTransactionIdsToDelete: List<String> = emptyList()
 )
 
 object CloudSyncMappers {
@@ -227,6 +278,56 @@ object CloudSyncMappers {
         return map
     }
 
+    fun dueAccountToCreateMap(account: DueAccount, uid: String): Map<String, Any> {
+        val mutable = dueAccountToMutableMap(account)
+        mutable["userId"] = uid
+        mutable["createdAt"] = FieldValue.serverTimestamp()
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    fun dueAccountToUpdateMap(account: DueAccount): Map<String, Any> {
+        val mutable = dueAccountToMutableMap(account)
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    private fun dueAccountToMutableMap(account: DueAccount): MutableMap<String, Any> {
+        return mutableMapOf(
+            "name" to account.name.trim().take(100).ifEmpty { "Account" },
+            "phone" to account.phone.trim().take(30),
+            "note" to account.note.trim().take(300),
+            "createdAtMillis" to account.createdAtMillis.coerceAtLeast(0L),
+            "updatedAtMillis" to account.updatedAtMillis.coerceAtLeast(0L)
+        )
+    }
+
+    fun dueTransactionToCreateMap(tx: DueTransaction, uid: String): Map<String, Any> {
+        val mutable = dueTransactionToMutableMap(tx)
+        mutable["userId"] = uid
+        mutable["createdAt"] = FieldValue.serverTimestamp()
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    fun dueTransactionToUpdateMap(tx: DueTransaction): Map<String, Any> {
+        val mutable = dueTransactionToMutableMap(tx)
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    private fun dueTransactionToMutableMap(tx: DueTransaction): MutableMap<String, Any> {
+        return mutableMapOf(
+            "accountId" to toFirestoreDocId(tx.accountId),
+            "type" to tx.type.wireValue,
+            "amount" to tx.amount.coerceIn(1L, 1_000_000_000L),
+            "note" to tx.note.trim().take(500),
+            "dateMillis" to tx.dateMillis.coerceAtLeast(0L),
+            "createdAtMillis" to tx.createdAtMillis.coerceAtLeast(0L),
+            "updatedAtMillis" to tx.updatedAtMillis.coerceAtLeast(0L)
+        )
+    }
+
     fun DocumentSnapshot.toFamilyProfileOrNull(): FamilyProfile? {
         val name = getString("name")?.trim().orEmpty()
         if (name.isEmpty()) return null
@@ -320,6 +421,46 @@ object CloudSyncMappers {
         )
     }
 
+    fun DocumentSnapshot.toDueAccountOrNull(): DueAccount? {
+        val name = getString("name")?.trim().orEmpty()
+        if (name.isEmpty()) return null
+        val createdTs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val updatedTs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val createdMs = getLong("createdAtMillis") ?: createdTs?.toDate()?.time ?: System.currentTimeMillis()
+        val updatedMs = getLong("updatedAtMillis") ?: updatedTs?.toDate()?.time ?: createdMs
+        return DueAccount(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            name = name,
+            phone = getString("phone").orEmpty(),
+            note = getString("note").orEmpty(),
+            createdAtMillis = createdMs,
+            updatedAtMillis = updatedMs
+        )
+    }
+
+    fun DocumentSnapshot.toDueTransactionOrNull(): DueTransaction? {
+        val accountId = getString("accountId")?.trim().orEmpty()
+        val amount = ((get("amount") as? Number)?.toLong() ?: 0L).coerceAtLeast(0L)
+        if (accountId.isEmpty() || amount <= 0L) return null
+        val createdTs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val updatedTs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val createdMs = getLong("createdAtMillis") ?: createdTs?.toDate()?.time ?: System.currentTimeMillis()
+        val updatedMs = getLong("updatedAtMillis") ?: updatedTs?.toDate()?.time ?: createdMs
+        val dateMs = (get("dateMillis") as? Number)?.toLong()?.coerceAtLeast(0L) ?: createdMs
+        return DueTransaction(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            accountId = accountId,
+            type = DueTransactionType.fromWire(getString("type")),
+            amount = amount,
+            note = getString("note").orEmpty(),
+            dateMillis = dateMs,
+            createdAtMillis = createdMs,
+            updatedAtMillis = updatedMs
+        )
+    }
+
     fun activitySemanticSignature(act: ActivityRecord): String {
         return ActivityIdentityMatcher.saveTimestampSignature(act)
             ?: ActivityIdentityMatcher.contentSignature(act)
@@ -340,7 +481,9 @@ object CloudSyncMappers {
         localCategories: List<ActivityCategory>,
         localActivities: List<ActivityRecord>,
         localEvents: List<EventEntry>,
-        cloud: CloudBundle
+        cloud: CloudBundle,
+        localDueAccounts: List<DueAccount> = emptyList(),
+        localDueTransactions: List<DueTransaction> = emptyList()
     ): CloudSyncDiff {
         val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
         val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
@@ -474,6 +617,75 @@ object CloudSyncMappers {
             saveSig == null || seenPullSaveSigs.add(saveSig)
         }
 
+        // --- Dues Khata (isolated subcollections) ---
+        val localDueAccIds = localDueAccounts.map { toFirestoreDocId(it.id) }.toSet()
+        val localDueTxIds = localDueTransactions.map { toFirestoreDocId(it.id) }.toSet()
+        val localDueAccDedup = DuesIdentityMatcher.planAccountDeduplication(
+            accounts = localDueAccounts,
+            transactions = localDueTransactions,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val cloudDueAccDedup = DuesIdentityMatcher.planAccountDeduplication(
+            accounts = cloud.dueAccounts,
+            transactions = cloud.dueTransactions,
+            preferredIds = localDueAccIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val localDueAccountIdRemaps = linkedMapOf<String, String>()
+        localDueAccountIdRemaps.putAll(localDueAccDedup.duplicateIdToKeeperId)
+
+        val dueAccResult = diffWithSemanticFallback(
+            localItems = localDueAccDedup.canonicalAccounts,
+            cloudItems = cloudDueAccDedup.canonicalAccounts,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            isSemanticMatch = { a, b -> DuesIdentityMatcher.areSameDueAccount(a, b) },
+            mergePushForMatchedIds = { localAcc, cloudDocId, cloudAcc ->
+                localAcc.copy(
+                    id = cloudDocId,
+                    phone = localAcc.phone.ifBlank { cloudAcc.phone },
+                    note = localAcc.note.ifBlank { cloudAcc.note }
+                )
+            }
+        )
+        localDueAccountIdRemaps.putAll(dueAccResult.localIdRemaps)
+
+        val validCloudDueAccIds = cloudDueAccDedup.canonicalAccounts.map { toFirestoreDocId(it.id) }.toSet()
+        val normalizedCloudDueTxs = cloudDueAccDedup.updatedTransactions
+            .map { tx -> tx.copy(accountId = toFirestoreDocId(tx.accountId)) }
+            .filter { it.accountId in validCloudDueAccIds }
+        val cloudDueTxDedup = DuesIdentityMatcher.planTransactionDeduplication(
+            transactions = normalizedCloudDueTxs,
+            preferredIds = localDueTxIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+
+        val normalizedLocalDueTxs = localDueAccDedup.updatedTransactions.map { tx ->
+            val remappedAccId = localDueAccountIdRemaps[tx.accountId]
+                ?: localDueAccountIdRemaps[toFirestoreDocId(tx.accountId)]
+                ?: toFirestoreDocId(tx.accountId)
+            if (remappedAccId != tx.accountId) tx.copy(accountId = remappedAccId) else tx
+        }
+        val localDueTxDedup = DuesIdentityMatcher.planTransactionDeduplication(
+            transactions = normalizedLocalDueTxs,
+            idNormalizer = ::toFirestoreDocId
+        )
+
+        val dueTxResult = diffOneToOneBySignature(
+            localItems = localDueTxDedup.canonicalTransactions,
+            cloudItems = cloudDueTxDedup.canonicalTransactions,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            signatureOf = { DuesIdentityMatcher.transactionSignature(it) },
+            withCanonicalId = { item, targetId -> item.copy(id = targetId) }
+        )
+
+        val localDueTxIdRemaps = linkedMapOf<String, String>()
+        localDueTxIdRemaps.putAll(localDueTxDedup.duplicateIdToKeeperId)
+        localDueTxIdRemaps.putAll(dueTxResult.localIdRemaps)
+
         return CloudSyncDiff(
             familiesToPush = famResult.toPush + extraFamiliesToPush,
             categoriesToPush = catResult.toPush,
@@ -483,12 +695,20 @@ object CloudSyncMappers {
             categoriesToPull = catResult.toPull,
             activitiesToPull = deduplicatedActivitiesToPull,
             eventsToPull = evtResult.toPull,
+            dueAccountsToPush = dueAccResult.toPush,
+            dueTransactionsToPush = dueTxResult.toPush,
+            dueAccountsToPull = dueAccResult.toPull,
+            dueTransactionsToPull = dueTxResult.toPull,
             localFamilyIdRemaps = localFamilyIdRemaps,
             localCategoryIdRemaps = localCategoryIdRemaps,
             localActivityIdRemaps = actResult.localIdRemaps,
             localEventIdRemaps = evtResult.localIdRemaps,
+            localDueAccountIdRemaps = localDueAccountIdRemaps,
+            localDueTransactionIdRemaps = localDueTxIdRemaps,
             cloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
-            cloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
+            cloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            cloudDueAccountIdsToDelete = cloudDueAccDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            cloudDueTransactionIdsToDelete = cloudDueTxDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
         )
     }
 
@@ -497,7 +717,9 @@ object CloudSyncMappers {
         localCategories: List<ActivityCategory>,
         localActivities: List<ActivityRecord>,
         localEvents: List<EventEntry>,
-        existingCloud: CloudBundle
+        existingCloud: CloudBundle,
+        localDueAccounts: List<DueAccount> = emptyList(),
+        localDueTransactions: List<DueTransaction> = emptyList()
     ): CloudBackupPlan {
         val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
         val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
@@ -599,13 +821,74 @@ object CloudSyncMappers {
             }
         }
 
+        // Dues Khata backup mapping
+        val localDueAccIds = localDueAccounts.map { toFirestoreDocId(it.id) }.toSet()
+        val localDueTxIds = localDueTransactions.map { toFirestoreDocId(it.id) }.toSet()
+        val localDueAccDedup = DuesIdentityMatcher.planAccountDeduplication(
+            accounts = localDueAccounts,
+            transactions = localDueTransactions,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val cloudDueAccDedup = DuesIdentityMatcher.planAccountDeduplication(
+            accounts = existingCloud.dueAccounts,
+            transactions = existingCloud.dueTransactions,
+            preferredIds = localDueAccIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val cloudDueAccById = cloudDueAccDedup.canonicalAccounts.associateBy { toFirestoreDocId(it.id) }
+        val dueAccRemap = linkedMapOf<String, String>()
+        dueAccRemap.putAll(localDueAccDedup.duplicateIdToKeeperId)
+        val mappedDueAccounts = localDueAccDedup.canonicalAccounts.map { localAcc ->
+            val docId = toFirestoreDocId(localAcc.id)
+            val targetCloud = cloudDueAccById[docId]
+                ?: cloudDueAccDedup.canonicalAccounts.firstOrNull { DuesIdentityMatcher.areSameDueAccount(localAcc, it) }
+            if (targetCloud != null && toFirestoreDocId(targetCloud.id) != docId) {
+                val targetId = toFirestoreDocId(targetCloud.id)
+                dueAccRemap[localAcc.id] = targetId
+                dueAccRemap[docId] = targetId
+                localAcc.copy(id = targetId)
+            } else {
+                localAcc
+            }
+        }
+
+        val cloudDueTxDedup = DuesIdentityMatcher.planTransactionDeduplication(
+            transactions = cloudDueAccDedup.updatedTransactions,
+            preferredIds = localDueTxIds,
+            idNormalizer = ::toFirestoreDocId
+        )
+        val remappedDueTxs = localDueAccDedup.updatedTransactions.map { tx ->
+            val newAccId = dueAccRemap[tx.accountId] ?: dueAccRemap[toFirestoreDocId(tx.accountId)] ?: toFirestoreDocId(tx.accountId)
+            if (newAccId != tx.accountId) tx.copy(accountId = newAccId) else tx
+        }
+        val cloudDueTxById = cloudDueTxDedup.canonicalTransactions.associateBy { toFirestoreDocId(it.id) }
+        val unmatchedCloudDueTxsBySig = linkedMapOf<String, ArrayDeque<DueTransaction>>()
+        cloudDueTxDedup.canonicalTransactions.forEach { cTx ->
+            if (remappedDueTxs.none { toFirestoreDocId(it.id) == toFirestoreDocId(cTx.id) }) {
+                unmatchedCloudDueTxsBySig.getOrPut(DuesIdentityMatcher.transactionSignature(cTx)) { ArrayDeque() }.addLast(cTx)
+            }
+        }
+        val mappedDueTransactions = remappedDueTxs.map { tx ->
+            val docId = toFirestoreDocId(tx.id)
+            if (docId in cloudDueTxById) {
+                tx
+            } else {
+                val matched = unmatchedCloudDueTxsBySig[DuesIdentityMatcher.transactionSignature(tx)]?.removeFirstOrNull()
+                if (matched != null) tx.copy(id = toFirestoreDocId(matched.id)) else tx
+            }
+        }
+
         return CloudBackupPlan(
             families = mappedFamilies,
             categories = mappedCategories,
             activities = mappedActivities,
             events = mappedEvents,
+            dueAccounts = mappedDueAccounts,
+            dueTransactions = mappedDueTransactions,
             duplicateCloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
-            duplicateCloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
+            duplicateCloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            duplicateCloudDueAccountIdsToDelete = cloudDueAccDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
+            duplicateCloudDueTransactionIdsToDelete = cloudDueTxDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct()
         )
     }
 

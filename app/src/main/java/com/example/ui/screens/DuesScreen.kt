@@ -1,5 +1,14 @@
 package com.example.ui.screens
 
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.ContactsContract
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +43,7 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Clear
+import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Mic
@@ -1251,12 +1261,40 @@ private fun DueAccountDetailSheet(
     }
 }
 
+private fun queryPhoneContactFromUri(context: Context, uri: Uri): Pair<String, String>? {
+    val resolver = context.contentResolver
+    runCatching {
+        resolver.query(
+            uri,
+            arrayOf(
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                ContactsContract.CommonDataKinds.Phone.NUMBER
+            ),
+            null,
+            null,
+            null
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+                val numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                val displayName = if (nameIdx >= 0) cursor.getString(nameIdx)?.trim().orEmpty() else ""
+                val number = if (numIdx >= 0) cursor.getString(numIdx)?.trim().orEmpty() else ""
+                if (number.isNotEmpty() || displayName.isNotEmpty()) {
+                    return displayName to number
+                }
+            }
+        }
+    }
+    return null
+}
+
 @Composable
 private fun DueAccountEditorDialog(
     initial: DueAccount?,
     onDismiss: () -> Unit,
     onConfirm: (name: String, phone: String, note: String) -> Unit
 ) {
+    val context = LocalContext.current
     val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     var name by remember { mutableStateOf(initial?.name.orEmpty()) }
@@ -1267,6 +1305,43 @@ private fun DueAccountEditorDialog(
     val launchVoiceName = rememberVoiceInputLauncher(prompt = strings.voiceInputHint) { spoken ->
         name = spoken
         showError = false
+    }
+
+    val contactPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val pickedUri = result.data?.data ?: return@rememberLauncherForActivityResult
+        val contact = queryPhoneContactFromUri(context, pickedUri)
+        if (contact == null || (contact.first.isBlank() && contact.second.isBlank())) {
+            Toast.makeText(
+                context,
+                if (lang == AppLanguage.URDU) "منتخب کنٹیکٹ میں نمبر نہیں ملا" else "No phone number found for selected contact",
+                Toast.LENGTH_SHORT
+            ).show()
+            return@rememberLauncherForActivityResult
+        }
+        val (pickedName, pickedPhone) = contact
+        if (pickedPhone.isNotBlank()) {
+            phone = pickedPhone.replace(Regex("\\s+"), " ").trim()
+        }
+        if (name.isBlank() && pickedName.isNotBlank()) {
+            name = pickedName
+            showError = false
+        }
+    }
+
+    val launchPhonebookPicker = {
+        val intent = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+        try {
+            contactPickerLauncher.launch(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                if (lang == AppLanguage.URDU) "فون بک ایپ دستیاب نہیں ہے" else "Contacts app not available on this device",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
     }
 
     AlertDialog(
@@ -1306,10 +1381,49 @@ private fun DueAccountEditorDialog(
                     onValueChange = { phone = it },
                     label = { Text(if (lang == AppLanguage.URDU) "فون نمبر (اختیاری)" else "Phone (Optional)") },
                     leadingIcon = { Icon(Icons.Rounded.Phone, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(
+                            onClick = launchPhonebookPicker,
+                            modifier = Modifier.testTag("dues_phone_field_contacts_icon")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Contacts,
+                                contentDescription = if (lang == AppLanguage.URDU) "فون بک سے کنٹیکٹ" else "Contact from Phonebook",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dues_account_phone_input")
                 )
+                OutlinedButton(
+                    onClick = launchPhonebookPicker,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("dues_pick_phonebook_contact_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Contacts,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (lang == AppLanguage.URDU) {
+                            "فون بک سے کنٹیکٹ منتخب کریں"
+                        } else {
+                            "Contact from Phonebook"
+                        },
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },

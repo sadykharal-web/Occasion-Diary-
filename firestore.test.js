@@ -50,6 +50,8 @@ test("Unauthenticated user: cannot read or write any user collection", async () 
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/categories`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/activities`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/events`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/dueAccounts`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/dueTransactions`).get());
 
   await assertFails(
     unauthDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").set({
@@ -322,4 +324,118 @@ test("Validation & security bounds: reject ghost fields, @DocumentId id key, neg
       updatedAt: pastDate(),
     })
   );
+});
+
+test("Dues Khata (dueAccounts & dueTransactions): owner CRUD, cross-user isolation, and strict validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastDate(10000);
+
+  // Create & update DueAccount
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_acc_1").set({
+      userId: ALICE_UID,
+      name: "Usman Store",
+      phone: "03001234567",
+      note: "Monthly khata",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_acc_1").update({
+      name: "Usman General Store",
+      phone: "+923001234567",
+      note: "Updated note",
+      updatedAtMillis: 1700000005000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // Create & update DueTransaction
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_1").set({
+      userId: ALICE_UID,
+      accountId: "due_acc_1",
+      type: "YOU_GAVE",
+      amount: 5000,
+      note: "Cash udhar",
+      dateMillis: 1700000001000,
+      createdAtMillis: 1700000001000,
+      updatedAtMillis: 1700000001000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_1").update({
+      type: "YOU_GOT",
+      amount: 2500,
+      note: "Partial return",
+      updatedAtMillis: 1700000009000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  // List queries succeed for owner
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).get());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).get());
+
+  // Cross-user access denied
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/dueAccounts`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_1").get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_acc_1").delete());
+
+  // Validation failures: ghost id field, invalid type, zero/negative amount, future timestamp
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_bad").set({
+      id: "due_bad",
+      userId: ALICE_UID,
+      name: "Bad",
+      phone: "",
+      note: "",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_bad_type").set({
+      userId: ALICE_UID,
+      accountId: "due_acc_1",
+      type: "LOAN",
+      amount: 1000,
+      note: "",
+      dateMillis: 1700000001000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_zero").set({
+      userId: ALICE_UID,
+      accountId: "due_acc_1",
+      type: "YOU_GAVE",
+      amount: 0,
+      note: "",
+      dateMillis: 1700000001000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_future").set({
+      userId: ALICE_UID,
+      name: "Future",
+      phone: "",
+      note: "",
+      createdAt: new Date(Date.now() + 60000),
+      updatedAt: created,
+    })
+  );
+
+  // Owner delete succeeds
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_1").delete());
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_acc_1").delete());
 });

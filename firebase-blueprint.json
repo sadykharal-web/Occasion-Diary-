@@ -93,6 +93,40 @@
         "userId", "title", "description", "eventDateMillis",
         "category", "location", "familyName", "createdAt", "updatedAt"
       ]
+    },
+    "DueAccount": {
+      "title": "DueAccount",
+      "description": "Standalone Dues Khata account entry storing person/shop name, phone number, note, and sync timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "name": { "type": "string", "description": "Person or shop name." },
+        "phone": { "type": "string", "description": "Optional phone number." },
+        "note": { "type": "string", "description": "Optional account note." },
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "name", "phone", "note", "createdAt", "updatedAt"]
+    },
+    "DueTransaction": {
+      "title": "DueTransaction",
+      "description": "Standalone Dues Khata transaction entry storing YOU_GAVE or YOU_GOT amount, note, date, and sync timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "accountId": { "type": "string", "description": "Linked DueAccount document ID." },
+        "type": { "type": "string", "enum": ["YOU_GAVE", "YOU_GOT"], "description": "Transaction direction in Dues Khata." },
+        "amount": { "type": "integer", "description": "Positive amount in PKR." },
+        "note": { "type": "string", "description": "Optional transaction note." },
+        "dateMillis": { "type": "integer", "description": "Transaction date in epoch milliseconds." },
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds for offline-first sync." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "accountId", "type", "amount", "note", "dateMillis", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -111,6 +145,14 @@
     "/users/{userId}/events/{eventId}": {
       "schema": { "$ref": "#/entities/EventEntry" },
       "description": "Per-user events created via the New Event form."
+    },
+    "/users/{userId}/dueAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/DueAccount" },
+      "description": "Per-user standalone Dues Khata accounts."
+    },
+    "/users/{userId}/dueTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/DueTransaction" },
+      "description": "Per-user standalone Dues Khata transactions."
     }
   }
 }

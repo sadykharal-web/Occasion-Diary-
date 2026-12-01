@@ -1,9 +1,13 @@
 package com.example.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.Locale
 import java.util.UUID
 
 enum class DueTransactionType(val wireValue: String) {
@@ -11,14 +15,15 @@ enum class DueTransactionType(val wireValue: String) {
     YOU_GOT("YOU_GOT");
 
     companion object {
-        fun fromWire(raw: String): DueTransactionType {
-            return entries.firstOrNull { it.wireValue.equals(raw.trim(), ignoreCase = true) } ?: YOU_GAVE
+        fun fromWire(raw: String?): DueTransactionType {
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: YOU_GAVE
         }
     }
 }
 
 data class DueAccount(
     val id: String = UUID.randomUUID().toString(),
+    val userId: String = "",
     val name: String = "",
     val phone: String = "",
     val note: String = "",
@@ -28,12 +33,14 @@ data class DueAccount(
 
 data class DueTransaction(
     val id: String = UUID.randomUUID().toString(),
+    val userId: String = "",
     val accountId: String = "",
     val type: DueTransactionType = DueTransactionType.YOU_GAVE,
     val amount: Long = 0L,
     val note: String = "",
     val dateMillis: Long = System.currentTimeMillis(),
-    val createdAtMillis: Long = System.currentTimeMillis()
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = createdAtMillis
 )
 
 data class DueAccountSummary(
@@ -58,6 +65,260 @@ data class DuesKhataSnapshot(
     val accounts: List<DueAccount> = emptyList(),
     val transactions: List<DueTransaction> = emptyList()
 )
+
+data class DueAccountsDeduplicationPlan(
+    val canonicalAccounts: List<DueAccount>,
+    val updatedTransactions: List<DueTransaction>,
+    val duplicateIdToKeeperId: Map<String, String>,
+    val duplicateIdsToDelete: List<String>
+)
+
+data class DueTransactionsDeduplicationPlan(
+    val canonicalTransactions: List<DueTransaction>,
+    val duplicateIdToKeeperId: Map<String, String>,
+    val duplicateIdsToDelete: List<String>
+)
+
+object DuesIdentityMatcher {
+    private val MULTISPACE_REGEX = Regex("\\s+")
+    private val NON_DIGITS_REGEX = Regex("[^0-9]")
+
+    fun normalizeName(raw: String): String =
+        raw.trim().replace(MULTISPACE_REGEX, " ").lowercase(Locale.ENGLISH)
+
+    fun normalizePhoneDigits(raw: String): String =
+        raw.replace(NON_DIGITS_REGEX, "")
+
+    fun phonesMatch(phoneA: String, phoneB: String): Boolean {
+        val digitsA = normalizePhoneDigits(phoneA)
+        val digitsB = normalizePhoneDigits(phoneB)
+        if (digitsA.isEmpty() || digitsB.isEmpty()) return true
+        if (digitsA == digitsB) return true
+        return digitsA.length >= 9 && digitsB.length >= 9 &&
+            digitsA.takeLast(10) == digitsB.takeLast(10)
+    }
+
+    fun areSameDueAccount(a: DueAccount, b: DueAccount): Boolean {
+        val nameA = normalizeName(a.name)
+        val nameB = normalizeName(b.name)
+        if (nameA.isEmpty() || nameA != nameB) return false
+        return phonesMatch(a.phone, b.phone)
+    }
+
+    fun transactionSignature(tx: DueTransaction): String {
+        return listOf(
+            tx.accountId.trim(),
+            tx.type.wireValue,
+            tx.amount.coerceAtLeast(0L).toString(),
+            tx.dateMillis.coerceAtLeast(0L).toString(),
+            tx.createdAtMillis.coerceAtLeast(0L).toString()
+        ).joinToString("|")
+    }
+
+    fun planAccountDeduplication(
+        accounts: List<DueAccount>,
+        transactions: List<DueTransaction>,
+        preferredIds: Set<String> = emptySet(),
+        idNormalizer: (String) -> String = { it }
+    ): DueAccountsDeduplicationPlan {
+        val canonicalAccounts = mutableListOf<DueAccount>()
+        val dupIdToKeeperId = linkedMapOf<String, String>()
+        val dupIdsToDelete = mutableListOf<String>()
+
+        val sorted = accounts.sortedWith(
+            compareByDescending<DueAccount> { it.id in preferredIds || idNormalizer(it.id) in preferredIds }
+                .thenByDescending { it.phone.isNotBlank() }
+                .thenByDescending { it.updatedAtMillis }
+                .thenBy { it.createdAtMillis }
+        )
+
+        for (account in sorted) {
+            val existingIdx = canonicalAccounts.indexOfFirst { existing ->
+                idNormalizer(existing.id) == idNormalizer(account.id) || areSameDueAccount(existing, account)
+            }
+            if (existingIdx < 0) {
+                canonicalAccounts.add(account)
+            } else {
+                val keeper = canonicalAccounts[existingIdx]
+                val keeperId = idNormalizer(keeper.id)
+                val dupId = idNormalizer(account.id)
+                if (account.id.isNotBlank() && account.id != keeper.id) {
+                    dupIdToKeeperId[account.id] = keeper.id
+                }
+                if (dupId.isNotBlank() && dupId != keeperId) {
+                    dupIdToKeeperId[dupId] = keeperId
+                    dupIdsToDelete.add(dupId)
+                }
+                val merged = keeper.copy(
+                    phone = keeper.phone.ifBlank { account.phone },
+                    note = keeper.note.ifBlank { account.note },
+                    createdAtMillis = minOf(keeper.createdAtMillis, account.createdAtMillis),
+                    updatedAtMillis = maxOf(keeper.updatedAtMillis, account.updatedAtMillis)
+                )
+                canonicalAccounts[existingIdx] = merged
+            }
+        }
+
+        val updatedTxs = transactions.map { tx ->
+            val remapped = dupIdToKeeperId[tx.accountId] ?: dupIdToKeeperId[idNormalizer(tx.accountId)]
+            if (remapped != null && remapped != tx.accountId) {
+                tx.copy(accountId = remapped)
+            } else {
+                tx
+            }
+        }
+
+        return DueAccountsDeduplicationPlan(
+            canonicalAccounts = canonicalAccounts,
+            updatedTransactions = updatedTxs,
+            duplicateIdToKeeperId = dupIdToKeeperId,
+            duplicateIdsToDelete = dupIdsToDelete.distinct()
+        )
+    }
+
+    fun planTransactionDeduplication(
+        transactions: List<DueTransaction>,
+        preferredIds: Set<String> = emptySet(),
+        idNormalizer: (String) -> String = { it }
+    ): DueTransactionsDeduplicationPlan {
+        val canonical = mutableListOf<DueTransaction>()
+        val seenIds = HashMap<String, DueTransaction>()
+        val seenSigs = HashMap<String, DueTransaction>()
+        val dupIdToKeeperId = linkedMapOf<String, String>()
+        val dupIdsToDelete = mutableListOf<String>()
+
+        val sorted = transactions.sortedWith(
+            compareByDescending<DueTransaction> { it.id in preferredIds || idNormalizer(it.id) in preferredIds }
+                .thenByDescending { it.updatedAtMillis }
+                .thenBy { it.createdAtMillis }
+        )
+
+        for (tx in sorted) {
+            val normId = idNormalizer(tx.id)
+            val sig = transactionSignature(tx)
+            val keeper = seenIds[normId] ?: seenSigs[sig]
+            if (keeper == null) {
+                canonical.add(tx)
+                if (normId.isNotBlank()) seenIds[normId] = tx
+                seenSigs[sig] = tx
+            } else {
+                val keeperNormId = idNormalizer(keeper.id)
+                if (tx.id.isNotBlank() && tx.id != keeper.id) {
+                    dupIdToKeeperId[tx.id] = keeper.id
+                }
+                if (normId.isNotBlank() && normId != keeperNormId) {
+                    dupIdToKeeperId[normId] = keeperNormId
+                    dupIdsToDelete.add(normId)
+                }
+            }
+        }
+
+        return DueTransactionsDeduplicationPlan(
+            canonicalTransactions = canonical,
+            duplicateIdToKeeperId = dupIdToKeeperId,
+            duplicateIdsToDelete = dupIdsToDelete.distinct()
+        )
+    }
+
+    fun applyCloudSyncToSnapshot(
+        current: DuesKhataSnapshot,
+        accountsToPull: List<DueAccount>,
+        transactionsToPull: List<DueTransaction>,
+        localAccountIdRemaps: Map<String, String>,
+        localTransactionIdRemaps: Map<String, String>,
+        idNormalizer: (String) -> String = { it }
+    ): DuesKhataSnapshot {
+        val workingAccounts = current.accounts.map { acc ->
+            val remappedId = localAccountIdRemaps[acc.id] ?: localAccountIdRemaps[idNormalizer(acc.id)]
+            if (remappedId != null && remappedId != acc.id) acc.copy(id = remappedId) else acc
+        }.associateBy { idNormalizer(it.id) }.toMutableMap()
+
+        accountsToPull.forEach { pulled ->
+            workingAccounts[idNormalizer(pulled.id)] = pulled
+        }
+
+        val workingTxs = current.transactions.map { tx ->
+            val remappedAccId = localAccountIdRemaps[tx.accountId]
+                ?: localAccountIdRemaps[idNormalizer(tx.accountId)]
+                ?: tx.accountId
+            val remappedTxId = localTransactionIdRemaps[tx.id]
+                ?: localTransactionIdRemaps[idNormalizer(tx.id)]
+                ?: tx.id
+            tx.copy(id = remappedTxId, accountId = remappedAccId)
+        }.associateBy { idNormalizer(it.id) }.toMutableMap()
+
+        transactionsToPull.forEach { pulled ->
+            val mappedAccId = localAccountIdRemaps[pulled.accountId]
+                ?: localAccountIdRemaps[idNormalizer(pulled.accountId)]
+                ?: pulled.accountId
+            workingTxs[idNormalizer(pulled.id)] = pulled.copy(accountId = mappedAccId)
+        }
+
+        val dedupAcc = planAccountDeduplication(
+            accounts = workingAccounts.values.toList(),
+            transactions = workingTxs.values.toList(),
+            idNormalizer = idNormalizer
+        )
+        val validAccIds = dedupAcc.canonicalAccounts.map { it.id }.toSet()
+        val dedupTx = planTransactionDeduplication(
+            transactions = dedupAcc.updatedTransactions.filter { it.accountId in validAccIds },
+            idNormalizer = idNormalizer
+        )
+        return DuesKhataSnapshot(
+            accounts = dedupAcc.canonicalAccounts,
+            transactions = dedupTx.canonicalTransactions
+        )
+    }
+
+    fun mergeCloudIntoSnapshot(
+        current: DuesKhataSnapshot,
+        cloudAccounts: List<DueAccount>,
+        cloudTransactions: List<DueTransaction>,
+        idNormalizer: (String) -> String = { it }
+    ): Pair<DuesKhataSnapshot, Int> {
+        val accDedup = planAccountDeduplication(
+            accounts = current.accounts + cloudAccounts,
+            transactions = current.transactions + cloudTransactions,
+            preferredIds = current.accounts.map { it.id }.toSet(),
+            idNormalizer = idNormalizer
+        )
+        val validAccIds = accDedup.canonicalAccounts.map { it.id }.toSet()
+        val txDedup = planTransactionDeduplication(
+            transactions = accDedup.updatedTransactions.filter { it.accountId in validAccIds },
+            preferredIds = current.transactions.map { it.id }.toSet(),
+            idNormalizer = idNormalizer
+        )
+        val merged = DuesKhataSnapshot(
+            accounts = accDedup.canonicalAccounts,
+            transactions = txDedup.canonicalTransactions
+        )
+        val restoredEstimate = (cloudAccounts.size + cloudTransactions.size)
+            .coerceAtMost(merged.accounts.size + merged.transactions.size)
+        return merged to restoredEstimate
+    }
+
+    fun replaceSnapshotFromCloud(
+        cloudAccounts: List<DueAccount>,
+        cloudTransactions: List<DueTransaction>,
+        idNormalizer: (String) -> String = { it }
+    ): Pair<DuesKhataSnapshot, Int> {
+        val accDedup = planAccountDeduplication(
+            accounts = cloudAccounts,
+            transactions = cloudTransactions,
+            idNormalizer = idNormalizer
+        )
+        val validAccIds = accDedup.canonicalAccounts.map { it.id }.toSet()
+        val txDedup = planTransactionDeduplication(
+            transactions = accDedup.updatedTransactions.filter { it.accountId in validAccIds },
+            idNormalizer = idNormalizer
+        )
+        val replaced = DuesKhataSnapshot(
+            accounts = accDedup.canonicalAccounts,
+            transactions = txDedup.canonicalTransactions
+        )
+        return replaced to (replaced.accounts.size + replaced.transactions.size)
+    }
+}
 
 object DuesLedgerCalculator {
     fun summarizeAccount(
@@ -106,16 +367,156 @@ object DuesLedgerCalculator {
 
 object DuesStorage {
     private const val FILE_NAME = "dues_khata_v1.json"
+    private val lock = Any()
+
+    @Volatile
+    private var initializedFromDisk = false
+
+    private val _snapshotFlow = MutableStateFlow(DuesKhataSnapshot())
+    private val pendingCloudDeleteAccountIds = LinkedHashSet<String>()
+    private val pendingCloudDeleteTxIds = LinkedHashSet<String>()
+
+    fun observeSnapshot(context: Context): StateFlow<DuesKhataSnapshot> {
+        ensureLoaded(context)
+        return _snapshotFlow.asStateFlow()
+    }
+
+    fun getCurrentSnapshot(context: Context): DuesKhataSnapshot {
+        return ensureLoaded(context)
+    }
 
     fun load(context: Context): DuesKhataSnapshot {
-        val file = File(context.applicationContext.filesDir, FILE_NAME)
-        if (!file.exists()) return DuesKhataSnapshot()
-        val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
-        if (raw.isBlank()) return DuesKhataSnapshot()
-        return parseJson(raw)
+        return ensureLoaded(context)
     }
 
     fun save(context: Context, snapshot: DuesKhataSnapshot) {
+        synchronized(lock) {
+            _snapshotFlow.value = snapshot
+            initializedFromDisk = true
+            writeToDisk(context, snapshot)
+        }
+    }
+
+    fun updateSnapshot(
+        context: Context,
+        transform: (DuesKhataSnapshot) -> DuesKhataSnapshot
+    ): DuesKhataSnapshot {
+        synchronized(lock) {
+            val current = ensureLoadedLocked(context)
+            val next = transform(current)
+            _snapshotFlow.value = next
+            initializedFromDisk = true
+            writeToDisk(context, next)
+            return next
+        }
+    }
+
+    fun markPendingCloudDeletions(accountIds: Collection<String> = emptyList(), txIds: Collection<String> = emptyList()) {
+        synchronized(lock) {
+            accountIds.filter { it.isNotBlank() }.forEach { pendingCloudDeleteAccountIds.add(it) }
+            txIds.filter { it.isNotBlank() }.forEach { pendingCloudDeleteTxIds.add(it) }
+        }
+    }
+
+    fun clearPendingCloudDeletions(accountIds: Collection<String> = emptyList(), txIds: Collection<String> = emptyList()) {
+        synchronized(lock) {
+            accountIds.forEach { pendingCloudDeleteAccountIds.remove(it) }
+            txIds.forEach { pendingCloudDeleteTxIds.remove(it) }
+        }
+    }
+
+    fun clearAllPendingCloudDeletions() {
+        synchronized(lock) {
+            pendingCloudDeleteAccountIds.clear()
+            pendingCloudDeleteTxIds.clear()
+        }
+    }
+
+    fun getPendingCloudDeleteAccountIds(): Set<String> = synchronized(lock) { pendingCloudDeleteAccountIds.toSet() }
+
+    fun getPendingCloudDeleteTxIds(): Set<String> = synchronized(lock) { pendingCloudDeleteTxIds.toSet() }
+
+    fun applyCloudSyncDiff(
+        context: Context,
+        accountsToPull: List<DueAccount>,
+        transactionsToPull: List<DueTransaction>,
+        localAccountIdRemaps: Map<String, String>,
+        localTransactionIdRemaps: Map<String, String>,
+        idNormalizer: (String) -> String
+    ) {
+        updateSnapshot(context) { current ->
+            DuesIdentityMatcher.applyCloudSyncToSnapshot(
+                current = current,
+                accountsToPull = accountsToPull,
+                transactionsToPull = transactionsToPull,
+                localAccountIdRemaps = localAccountIdRemaps,
+                localTransactionIdRemaps = localTransactionIdRemaps,
+                idNormalizer = idNormalizer
+            )
+        }
+    }
+
+    fun mergeCloudRecords(
+        context: Context,
+        cloudAccounts: List<DueAccount>,
+        cloudTransactions: List<DueTransaction>,
+        idNormalizer: (String) -> String
+    ): Int {
+        var count = 0
+        updateSnapshot(context) { current ->
+            val (merged, restoredCount) = DuesIdentityMatcher.mergeCloudIntoSnapshot(
+                current = current,
+                cloudAccounts = cloudAccounts,
+                cloudTransactions = cloudTransactions,
+                idNormalizer = idNormalizer
+            )
+            count = restoredCount
+            merged
+        }
+        return count
+    }
+
+    fun replaceWithCloudRecords(
+        context: Context,
+        cloudAccounts: List<DueAccount>,
+        cloudTransactions: List<DueTransaction>,
+        idNormalizer: (String) -> String
+    ): Int {
+        clearAllPendingCloudDeletions()
+        var count = 0
+        updateSnapshot(context) {
+            val (replaced, restoredCount) = DuesIdentityMatcher.replaceSnapshotFromCloud(
+                cloudAccounts = cloudAccounts,
+                cloudTransactions = cloudTransactions,
+                idNormalizer = idNormalizer
+            )
+            count = restoredCount
+            replaced
+        }
+        return count
+    }
+
+    private fun ensureLoaded(context: Context): DuesKhataSnapshot {
+        synchronized(lock) {
+            return ensureLoadedLocked(context)
+        }
+    }
+
+    private fun ensureLoadedLocked(context: Context): DuesKhataSnapshot {
+        if (initializedFromDisk) return _snapshotFlow.value
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        val loaded = if (!file.exists()) {
+            DuesKhataSnapshot()
+        } else {
+            val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            if (raw.isBlank()) DuesKhataSnapshot() else parseJson(raw)
+        }
+        _snapshotFlow.value = loaded
+        initializedFromDisk = true
+        return loaded
+    }
+
+    private fun writeToDisk(context: Context, snapshot: DuesKhataSnapshot) {
         val dir = context.applicationContext.filesDir
         val target = File(dir, FILE_NAME)
         val tmp = File(dir, "$FILE_NAME.tmp")
@@ -135,7 +536,7 @@ object DuesStorage {
 
     private fun toJson(snapshot: DuesKhataSnapshot): JSONObject {
         return JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put(
                 "accounts",
                 JSONArray().apply {
@@ -143,6 +544,7 @@ object DuesStorage {
                         put(
                             JSONObject().apply {
                                 put("id", acc.id)
+                                put("userId", acc.userId)
                                 put("name", acc.name)
                                 put("phone", acc.phone)
                                 put("note", acc.note)
@@ -160,12 +562,14 @@ object DuesStorage {
                         put(
                             JSONObject().apply {
                                 put("id", tx.id)
+                                put("userId", tx.userId)
                                 put("accountId", tx.accountId)
                                 put("type", tx.type.wireValue)
                                 put("amount", tx.amount)
                                 put("note", tx.note)
                                 put("dateMillis", tx.dateMillis)
                                 put("createdAtMillis", tx.createdAtMillis)
+                                put("updatedAtMillis", tx.updatedAtMillis)
                             }
                         )
                     }
@@ -185,14 +589,16 @@ object DuesStorage {
                         val id = obj.optString("id").ifBlank { UUID.randomUUID().toString() }
                         val name = obj.optString("name").trim()
                         if (name.isEmpty()) continue
+                        val createdAt = obj.optLong("createdAtMillis", System.currentTimeMillis())
                         add(
                             DueAccount(
                                 id = id,
+                                userId = obj.optString("userId"),
                                 name = name,
                                 phone = obj.optString("phone"),
                                 note = obj.optString("note"),
-                                createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis()),
-                                updatedAtMillis = obj.optLong("updatedAtMillis", System.currentTimeMillis())
+                                createdAtMillis = createdAt,
+                                updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
                             )
                         )
                     }
@@ -208,15 +614,18 @@ object DuesStorage {
                         if (accountId.isBlank() || accountId !in validAccountIds) continue
                         val amount = obj.optLong("amount", 0L).coerceAtLeast(0L)
                         if (amount <= 0L) continue
+                        val createdAt = obj.optLong("createdAtMillis", System.currentTimeMillis())
                         add(
                             DueTransaction(
                                 id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                userId = obj.optString("userId"),
                                 accountId = accountId,
                                 type = DueTransactionType.fromWire(obj.optString("type")),
                                 amount = amount,
                                 note = obj.optString("note"),
-                                dateMillis = obj.optLong("dateMillis", System.currentTimeMillis()),
-                                createdAtMillis = obj.optLong("createdAtMillis", System.currentTimeMillis())
+                                dateMillis = obj.optLong("dateMillis", createdAt),
+                                createdAtMillis = createdAt,
+                                updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
                             )
                         )
                     }

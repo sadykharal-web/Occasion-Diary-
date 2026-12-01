@@ -20,6 +20,7 @@ import com.example.data.ActivityCategory
 import com.example.data.ActivityDirection
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
+import com.example.data.DuesStorage
 import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
@@ -376,29 +377,69 @@ class LedgerViewModel(
                     syncMutex.withLock {
                         repository.deduplicateLocalData()
                         val localData = repository.getCurrentLedgerSnapshot()
+                        val localDues = DuesStorage.getCurrentSnapshot(appContext)
+                        val pendingDelAccIds = DuesStorage.getPendingCloudDeleteAccountIds()
+                        val pendingDelTxIds = DuesStorage.getPendingCloudDeleteTxIds()
+                        val filteredCloudBundle = if (pendingDelAccIds.isEmpty() && pendingDelTxIds.isEmpty()) {
+                            cloudBundle
+                        } else {
+                            cloudBundle.copy(
+                                dueAccounts = cloudBundle.dueAccounts.filterNot {
+                                    it.id in pendingDelAccIds ||
+                                        CloudSyncMappers.toFirestoreDocId(it.id) in pendingDelAccIds
+                                },
+                                dueTransactions = cloudBundle.dueTransactions.filterNot {
+                                    it.id in pendingDelTxIds ||
+                                        CloudSyncMappers.toFirestoreDocId(it.id) in pendingDelTxIds ||
+                                        it.accountId in pendingDelAccIds ||
+                                        CloudSyncMappers.toFirestoreDocId(it.accountId) in pendingDelAccIds
+                                }
+                            )
+                        }
                         val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
                             localFamilies = localData.families,
                             localCategories = localData.categories,
                             localActivities = localData.activities,
                             localEvents = localData.events,
-                            cloud = cloudBundle
+                            cloud = filteredCloudBundle,
+                            localDueAccounts = localDues.accounts,
+                            localDueTransactions = localDues.transactions
                         )
                         if (diff.hasCloudDeletes && diff.pushedCount == 0) {
                             repo.cleanupCloudDuplicates(
                                 duplicateFamilyIds = diff.cloudFamilyIdsToDelete,
-                                duplicateCategoryIds = diff.cloudCategoryIdsToDelete
+                                duplicateCategoryIds = diff.cloudCategoryIdsToDelete,
+                                duplicateDueAccountIds = diff.cloudDueAccountIdsToDelete,
+                                duplicateDueTransactionIds = diff.cloudDueTransactionIdsToDelete
                             )
-                        } else if (diff.hasCloudDeletes && diff.pushedCount > 0) {
-                            repo.pushDiffToCloud(diff, cloudBundle)
+                        } else if (diff.pushedCount > 0) {
+                            repo.pushDiffToCloud(diff, filteredCloudBundle)
                         }
-                        if (diff.pulledCount > 0 || diff.hasLocalRemaps) {
+                        if (diff.hasLedgerPullOrRemap) {
                             repository.applyCloudSyncDiff(diff)
+                        }
+                        if (diff.hasDuesPullOrRemap) {
+                            DuesStorage.applyCloudSyncDiff(
+                                context = appContext,
+                                accountsToPull = diff.dueAccountsToPull,
+                                transactionsToPull = diff.dueTransactionsToPull,
+                                localAccountIdRemaps = diff.localDueAccountIdRemaps,
+                                localTransactionIdRemaps = diff.localDueTransactionIdRemaps,
+                                idNormalizer = CloudSyncMappers::toFirestoreDocId
+                            )
+                        }
+                        if (diff.pushedCount > 0 || diff.pulledCount > 0 || diff.hasLocalRemaps || diff.hasCloudDeletes) {
                             val now = System.currentTimeMillis()
                             CloudSyncPreferences.saveLastSyncMillis(appContext, now)
-                            val statusText = if (diff.pulledCount > 0) {
-                                "Auto-synced ${diff.pulledCount} updates from cloud"
-                            } else {
-                                "Cloud sync organized & duplicates cleaned"
+                            val statusText = when {
+                                diff.pushedCount > 0 && diff.pulledCount > 0 ->
+                                    "Auto-synced: ${diff.pushedCount} uploaded, ${diff.pulledCount} downloaded"
+                                diff.pulledCount > 0 ->
+                                    "Auto-synced ${diff.pulledCount} updates from cloud"
+                                diff.pushedCount > 0 ->
+                                    "Auto-synced ${diff.pushedCount} updates to cloud"
+                                else ->
+                                    "Cloud sync organized & duplicates cleaned"
                             }
                             _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
                                 lastSyncMillis = now,
@@ -519,11 +560,14 @@ class LedgerViewModel(
                 )
                 repository.deduplicateLocalData()
                 val currentData = repository.getCurrentLedgerSnapshot()
+                val localDues = DuesStorage.getCurrentSnapshot(appContext)
                 val result = repo.backupAllToCloud(
                     families = currentData.families,
                     categories = currentData.categories,
                     activities = currentData.activities,
-                    events = currentData.events
+                    events = currentData.events,
+                    dueAccounts = localDues.accounts,
+                    dueTransactions = localDues.transactions
                 )
                 result.onSuccess { count ->
                     val now = System.currentTimeMillis()
@@ -561,6 +605,7 @@ class LedgerViewModel(
                 )
                 val fetchRes = repo.fetchCloudBundle()
                 fetchRes.onSuccess { bundle ->
+                    DuesStorage.clearAllPendingCloudDeletions()
                     val localRes = if (replaceLocal) {
                         repository.replaceWithCloudBundle(
                             families = bundle.families,
@@ -576,16 +621,32 @@ class LedgerViewModel(
                             events = bundle.events
                         )
                     }
-                    localRes.onSuccess { restoredCount ->
+                    val duesRestoredCount = if (replaceLocal) {
+                        DuesStorage.replaceWithCloudRecords(
+                            context = appContext,
+                            cloudAccounts = bundle.dueAccounts,
+                            cloudTransactions = bundle.dueTransactions,
+                            idNormalizer = CloudSyncMappers::toFirestoreDocId
+                        )
+                    } else {
+                        DuesStorage.mergeCloudRecords(
+                            context = appContext,
+                            cloudAccounts = bundle.dueAccounts,
+                            cloudTransactions = bundle.dueTransactions,
+                            idNormalizer = CloudSyncMappers::toFirestoreDocId
+                        )
+                    }
+                    localRes.onSuccess { ledgerRestoredCount ->
+                        val totalRestored = ledgerRestoredCount + duesRestoredCount
                         val now = System.currentTimeMillis()
                         CloudSyncPreferences.saveLastSyncMillis(appContext, now)
                         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
                             isBusy = false,
                             lastSyncMillis = now,
-                            statusMessage = "Restored $restoredCount records from Cloud",
+                            statusMessage = "Restored $totalRestored records from Cloud",
                             errorMessage = null
                         )
-                        _actionMessage.value = "Cloud restore completed ($restoredCount records)."
+                        _actionMessage.value = "Cloud restore completed ($totalRestored records)."
                     }.onFailure { err ->
                         val msg = err.localizedMessage ?: "Failed to save restored cloud records."
                         _cloudSyncStatus.value = _cloudSyncStatus.value.copy(
@@ -618,17 +679,38 @@ class LedgerViewModel(
                 )
                 repository.deduplicateLocalData()
                 val currentData = repository.getCurrentLedgerSnapshot()
+                val localDues = DuesStorage.getCurrentSnapshot(appContext)
                 val fetchRes = repo.fetchCloudBundle()
                 fetchRes.onSuccess { cloudBundle ->
+                    val pendingDelAccIds = DuesStorage.getPendingCloudDeleteAccountIds()
+                    val pendingDelTxIds = DuesStorage.getPendingCloudDeleteTxIds()
+                    val filteredCloudBundle = if (pendingDelAccIds.isEmpty() && pendingDelTxIds.isEmpty()) {
+                        cloudBundle
+                    } else {
+                        cloudBundle.copy(
+                            dueAccounts = cloudBundle.dueAccounts.filterNot {
+                                it.id in pendingDelAccIds ||
+                                    CloudSyncMappers.toFirestoreDocId(it.id) in pendingDelAccIds
+                            },
+                            dueTransactions = cloudBundle.dueTransactions.filterNot {
+                                it.id in pendingDelTxIds ||
+                                    CloudSyncMappers.toFirestoreDocId(it.id) in pendingDelTxIds ||
+                                    it.accountId in pendingDelAccIds ||
+                                    CloudSyncMappers.toFirestoreDocId(it.accountId) in pendingDelAccIds
+                            }
+                        )
+                    }
                     val diff = CloudSyncMappers.computeBidirectionalSyncDiff(
                         localFamilies = currentData.families,
                         localCategories = currentData.categories,
                         localActivities = currentData.activities,
                         localEvents = currentData.events,
-                        cloud = cloudBundle
+                        cloud = filteredCloudBundle,
+                        localDueAccounts = localDues.accounts,
+                        localDueTransactions = localDues.transactions
                     )
                     val pushRes = if (diff.pushedCount > 0 || diff.hasCloudDeletes) {
-                        repo.pushDiffToCloud(diff, cloudBundle)
+                        repo.pushDiffToCloud(diff, filteredCloudBundle)
                     } else {
                         Result.success(0)
                     }
@@ -641,12 +723,25 @@ class LedgerViewModel(
                         _actionMessage.value = errMsg
                         return@onSuccess
                     }
-                    if (diff.pulledCount > 0 || diff.hasLocalRemaps) {
+                    if (diff.hasLedgerPullOrRemap) {
                         repository.applyCloudSyncDiff(diff)
+                    }
+                    if (diff.hasDuesPullOrRemap) {
+                        DuesStorage.applyCloudSyncDiff(
+                            context = appContext,
+                            accountsToPull = diff.dueAccountsToPull,
+                            transactionsToPull = diff.dueTransactionsToPull,
+                            localAccountIdRemaps = diff.localDueAccountIdRemaps,
+                            localTransactionIdRemaps = diff.localDueTransactionIdRemaps,
+                            idNormalizer = CloudSyncMappers::toFirestoreDocId
+                        )
                     }
                     val now = System.currentTimeMillis()
                     CloudSyncPreferences.saveLastSyncMillis(appContext, now)
-                    val cleanedCloudCount = diff.cloudFamilyIdsToDelete.size + diff.cloudCategoryIdsToDelete.size
+                    val cleanedCloudCount = diff.cloudFamilyIdsToDelete.size +
+                        diff.cloudCategoryIdsToDelete.size +
+                        diff.cloudDueAccountIdsToDelete.size +
+                        diff.cloudDueTransactionIdsToDelete.size
                     val msg = when {
                         diff.pushedCount == 0 && diff.pulledCount == 0 && cleanedCloudCount == 0 ->
                             "Already up to date with Cloud"

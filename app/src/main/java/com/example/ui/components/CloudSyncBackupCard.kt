@@ -129,7 +129,7 @@ fun CloudSyncBackupCard(
             },
             text = {
                 Text(
-                    text = "This will permanently delete all families, entries, events, and event types stored in your Google Cloud Sync storage.\n\n" +
+                    text = "This will permanently delete all families, entries, events, event types, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
                         "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off."
                 )
             },
@@ -235,7 +235,7 @@ fun CloudSyncBackupCard(
                         }
                         "$accountLabel$syncInfo"
                     } else {
-                        "Sign in with Google to back up, restore & sync across devices."
+                        "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together."
                     }
                     Text(
                         text = subtitle,
@@ -309,7 +309,7 @@ fun CloudSyncBackupCard(
                         )
                         Text(
                             text = if (status.autoSyncEnabled) {
-                                "Automatically keeps changes synced"
+                                "Automatically keeps Events, Families & Dues Khata synced"
                             } else {
                                 "Manual backup & sync only"
                             },

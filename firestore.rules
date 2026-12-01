@@ -157,6 +157,49 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    // Entity 5: DueAccount validation helper
+    function isValidDueAccount(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 100 &&
+             data.phone is string &&
+             data.phone.size() <= 30 &&
+             data.note is string &&
+             data.note.size() <= 300 &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    // Entity 6: DueTransaction validation helper
+    function isValidDueTransaction(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             isValidId(data.accountId) &&
+             data.type is string &&
+             (data.type == 'YOU_GAVE' || data.type == 'YOU_GOT') &&
+             data.amount is int &&
+             data.amount >= 1 &&
+             data.amount <= 1000000000 &&
+             data.note is string &&
+             data.note.size() <= 500 &&
+             data.dateMillis is int &&
+             data.dateMillis >= 0 &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/families/{familyDocId} {
       allow get: if isOwner(userId) && isValidId(familyDocId);
       allow list: if isOwner(userId);
@@ -281,6 +324,63 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(eventId);
+    }
+
+    match /users/{userId}/dueAccounts/{accountId} {
+      allow get: if isOwner(userId) && isValidId(accountId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'name', 'phone', 'note', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'name', 'phone', 'note',
+                         'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDueAccount(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(accountId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDueAccount(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'name', 'phone', 'note',
+                         'createdAtMillis', 'updatedAtMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(accountId);
+    }
+
+    match /users/{userId}/dueTransactions/{transactionId} {
+      allow get: if isOwner(userId) && isValidId(transactionId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'accountId', 'type', 'amount', 'note', 'dateMillis',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'accountId', 'type', 'amount', 'note', 'dateMillis',
+                         'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidDueTransaction(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(transactionId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidDueTransaction(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'accountId', 'type', 'amount', 'note', 'dateMillis',
+                         'createdAtMillis', 'updatedAtMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(transactionId);
     }
   }
 }

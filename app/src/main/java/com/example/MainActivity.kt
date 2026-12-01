@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
                     Box(modifier = Modifier.fillMaxSize()) {
                         OccasionDiaryAppShell(
                             viewModel = viewModel,
+                            cloudSyncRepository = cloudSyncRepository,
                             isDarkMode = activeDarkMode
                         )
                         if (appLockEnabled && isAppLocked && !showSplash) {
@@ -229,6 +230,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun OccasionDiaryAppShell(
     viewModel: LedgerViewModel,
+    cloudSyncRepository: CloudSyncRepository,
     isDarkMode: Boolean
 ) {
     val context = LocalContext.current
@@ -632,7 +634,13 @@ fun OccasionDiaryAppShell(
                     }
 
                     composable(ROUTE_DUES) {
-                        val duesViewModel: DuesViewModel = viewModel()
+                        val duesViewModel: DuesViewModel = viewModel(
+                            factory = viewModelFactory {
+                                initializer {
+                                    DuesViewModel(cloudSyncRepository = cloudSyncRepository)
+                                }
+                            }
+                        )
                         LaunchedEffect(Unit) {
                             duesViewModel.init(context)
                         }

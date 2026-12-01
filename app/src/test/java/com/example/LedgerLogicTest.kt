@@ -1578,6 +1578,137 @@ class LedgerLogicTest {
             com.example.data.DueTransactionType.fromWire("unknown")
         )
     }
+
+    @Test
+    fun `DuesIdentityMatcher deduplicates matching phone accounts without merging distinct numbers`() {
+        val acc1 = com.example.data.DueAccount(
+            id = "local_acc_1",
+            name = "  Usman Store ",
+            phone = "0300-1234567",
+            note = "",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L
+        )
+        val accDup = com.example.data.DueAccount(
+            id = "cloud_acc_1",
+            name = "usman   store",
+            phone = "+92 300 1234567",
+            note = "Grocery",
+            createdAtMillis = 1000L,
+            updatedAtMillis = 3000L
+        )
+        val accDifferentPhone = com.example.data.DueAccount(
+            id = "acc_other",
+            name = "Usman Store",
+            phone = "03219998877",
+            createdAtMillis = 1500L,
+            updatedAtMillis = 1500L
+        )
+        assertTrue(com.example.data.DuesIdentityMatcher.areSameDueAccount(acc1, accDup))
+        assertFalse(com.example.data.DuesIdentityMatcher.areSameDueAccount(acc1, accDifferentPhone))
+
+        val tx1 = com.example.data.DueTransaction(
+            id = "tx_1",
+            accountId = "local_acc_1",
+            type = com.example.data.DueTransactionType.YOU_GAVE,
+            amount = 5000L,
+            dateMillis = 4000L,
+            createdAtMillis = 4100L,
+            updatedAtMillis = 4100L
+        )
+        val txDup = tx1.copy(id = "tx_dup", accountId = "cloud_acc_1")
+        val plan = com.example.data.DuesIdentityMatcher.planAccountDeduplication(
+            accounts = listOf(acc1, accDup, accDifferentPhone),
+            transactions = listOf(tx1, txDup),
+            preferredIds = setOf("cloud_acc_1")
+        )
+        assertEquals(2, plan.canonicalAccounts.size)
+        assertTrue(plan.updatedTransactions.all { it.accountId == "cloud_acc_1" || it.accountId == "acc_other" })
+        val txPlan = com.example.data.DuesIdentityMatcher.planTransactionDeduplication(plan.updatedTransactions)
+        assertEquals(1, txPlan.canonicalTransactions.size)
+    }
+
+    @Test
+    fun `CloudSyncMappers syncs Dues Khata bidirectionally and cleanly isolated from Events and Families`() {
+        val localAcc = com.example.data.DueAccount(
+            id = "local_due_1",
+            name = "Bilal Trader",
+            phone = "03001112233",
+            updatedAtMillis = 5000L
+        )
+        val localTx = com.example.data.DueTransaction(
+            id = "local_tx_1",
+            accountId = "local_due_1",
+            type = com.example.data.DueTransactionType.YOU_GAVE,
+            amount = 3000L,
+            dateMillis = 5000L,
+            createdAtMillis = 5000L,
+            updatedAtMillis = 5000L
+        )
+        val cloudAccRemoteOnly = com.example.data.DueAccount(
+            id = "cloud_due_2",
+            name = "Tariq Dairy",
+            phone = "03334445566",
+            updatedAtMillis = 6000L
+        )
+        val cloudTxRemoteOnly = com.example.data.DueTransaction(
+            id = "cloud_tx_2",
+            accountId = "cloud_due_2",
+            type = com.example.data.DueTransactionType.YOU_GOT,
+            amount = 1200L,
+            dateMillis = 6000L,
+            createdAtMillis = 6000L,
+            updatedAtMillis = 6000L
+        )
+
+        val diff = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = emptyList(),
+            localCategories = emptyList(),
+            localActivities = emptyList(),
+            localEvents = emptyList(),
+            cloud = com.example.cloud.CloudBundle(
+                dueAccounts = listOf(cloudAccRemoteOnly),
+                dueTransactions = listOf(cloudTxRemoteOnly)
+            ),
+            localDueAccounts = listOf(localAcc),
+            localDueTransactions = listOf(localTx)
+        )
+
+        assertEquals(listOf("local_due_1"), diff.dueAccountsToPush.map { it.id })
+        assertEquals(listOf("local_tx_1"), diff.dueTransactionsToPush.map { it.id })
+        assertEquals(listOf("cloud_due_2"), diff.dueAccountsToPull.map { it.id })
+        assertEquals(listOf("cloud_tx_2"), diff.dueTransactionsToPull.map { it.id })
+        assertTrue(diff.familiesToPull.isEmpty())
+        assertTrue(diff.activitiesToPull.isEmpty())
+        assertTrue(diff.eventsToPull.isEmpty())
+        assertTrue(diff.hasDuesPullOrRemap)
+        assertFalse(diff.hasLedgerPullOrRemap)
+
+        val applied = com.example.data.DuesIdentityMatcher.applyCloudSyncToSnapshot(
+            current = com.example.data.DuesKhataSnapshot(
+                accounts = listOf(localAcc),
+                transactions = listOf(localTx)
+            ),
+            accountsToPull = diff.dueAccountsToPull,
+            transactionsToPull = diff.dueTransactionsToPull,
+            localAccountIdRemaps = diff.localDueAccountIdRemaps,
+            localTransactionIdRemaps = diff.localDueTransactionIdRemaps
+        )
+        assertEquals(2, applied.accounts.size)
+        assertEquals(2, applied.transactions.size)
+
+        val backupPlan = com.example.cloud.CloudSyncMappers.prepareCloudBackupPlan(
+            localFamilies = emptyList(),
+            localCategories = emptyList(),
+            localActivities = emptyList(),
+            localEvents = emptyList(),
+            existingCloud = com.example.cloud.CloudBundle(),
+            localDueAccounts = applied.accounts,
+            localDueTransactions = applied.transactions
+        )
+        assertEquals(2, backupPlan.dueAccounts.size)
+        assertEquals(2, backupPlan.dueTransactions.size)
+    }
 }
 
 

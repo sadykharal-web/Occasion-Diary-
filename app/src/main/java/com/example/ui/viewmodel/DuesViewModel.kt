@@ -2,6 +2,10 @@ package com.example.ui.viewmodel
 
 import android.content.Context
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.cloud.CloudSyncMappers
+import com.example.cloud.CloudSyncPreferences
+import com.example.cloud.CloudSyncRepository
 import com.example.data.DueAccount
 import com.example.data.DueAccountSummary
 import com.example.data.DueTransaction
@@ -10,10 +14,14 @@ import com.example.data.DuesKhataSnapshot
 import com.example.data.DuesLedgerCalculator
 import com.example.data.DuesOverallSummary
 import com.example.data.DuesStorage
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import java.util.UUID
 
 enum class DuesBalanceFilter {
@@ -38,16 +46,24 @@ data class DuesUiState(
     val sortOrder: DuesSortOrder = DuesSortOrder.RECENT
 )
 
-class DuesViewModel : ViewModel() {
-    private val _snapshot = MutableStateFlow(DuesKhataSnapshot())
+class DuesViewModel(
+    private val cloudSyncRepository: CloudSyncRepository? = null
+) : ViewModel() {
     private val _uiState = MutableStateFlow(DuesUiState())
     val uiState: StateFlow<DuesUiState> = _uiState.asStateFlow()
 
+    private var observeJob: Job? = null
+
     fun init(context: Context) {
-        if (_uiState.value.initialized) return
-        val loaded = DuesStorage.load(context)
-        _snapshot.value = loaded
-        publishState(loaded, initialized = true)
+        val appContext = context.applicationContext
+        if (observeJob != null) return
+        val initial = DuesStorage.getCurrentSnapshot(appContext)
+        publishState(initial, initialized = true)
+        observeJob = viewModelScope.launch {
+            DuesStorage.observeSnapshot(appContext).collect { snapshot ->
+                publishState(snapshot, initialized = true)
+            }
+        }
     }
 
     fun setSearchQuery(query: String) {
@@ -71,43 +87,70 @@ class DuesViewModel : ViewModel() {
     ): DueAccount? {
         val cleanName = name.trim()
         if (cleanName.isEmpty()) return null
+        val appContext = context.applicationContext
         val now = System.currentTimeMillis()
-        val current = _snapshot.value
-        val existing = accountId?.let { id -> current.accounts.firstOrNull { it.id == id } }
-        val savedAccount = if (existing != null) {
-            existing.copy(
-                name = cleanName,
-                phone = phone.trim(),
-                note = note.trim(),
-                updatedAtMillis = now
-            )
-        } else {
-            DueAccount(
-                id = UUID.randomUUID().toString(),
-                name = cleanName,
-                phone = phone.trim(),
-                note = note.trim(),
-                createdAtMillis = now,
-                updatedAtMillis = now
-            )
+        var savedAccount: DueAccount? = null
+        DuesStorage.updateSnapshot(appContext) { current ->
+            val existing = accountId?.let { id -> current.accounts.firstOrNull { it.id == id } }
+            val nextAcc = if (existing != null) {
+                existing.copy(
+                    name = cleanName,
+                    phone = phone.trim(),
+                    note = note.trim(),
+                    updatedAtMillis = now
+                )
+            } else {
+                DueAccount(
+                    id = UUID.randomUUID().toString(),
+                    name = cleanName,
+                    phone = phone.trim(),
+                    note = note.trim(),
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
+            }
+            savedAccount = nextAcc
+            val nextAccounts = if (existing != null) {
+                current.accounts.map { if (it.id == existing.id) nextAcc else it }
+            } else {
+                listOf(nextAcc) + current.accounts
+            }
+            current.copy(accounts = nextAccounts)
         }
-        val nextAccounts = if (existing != null) {
-            current.accounts.map { if (it.id == existing.id) savedAccount else it }
-        } else {
-            listOf(savedAccount) + current.accounts
+        val toSync = savedAccount
+        if (toSync != null && shouldAutoSync(appContext)) {
+            viewModelScope.launch {
+                cloudSyncRepository?.upsertDueAccount(toSync)
+            }
         }
-        val next = current.copy(accounts = nextAccounts)
-        commit(context, next)
         return savedAccount
     }
 
     fun deleteAccount(context: Context, accountId: String) {
-        val current = _snapshot.value
-        val next = current.copy(
-            accounts = current.accounts.filterNot { it.id == accountId },
-            transactions = current.transactions.filterNot { it.accountId == accountId }
-        )
-        commit(context, next)
+        val appContext = context.applicationContext
+        var removedTxIds: List<String> = emptyList()
+        val pendingIds = listOf(accountId, CloudSyncMappers.toFirestoreDocId(accountId))
+        DuesStorage.markPendingCloudDeletions(accountIds = pendingIds)
+        DuesStorage.updateSnapshot(appContext) { current ->
+            removedTxIds = current.transactions.filter { it.accountId == accountId }.map { it.id }
+            if (removedTxIds.isNotEmpty()) {
+                val txPending = removedTxIds.flatMap { listOf(it, CloudSyncMappers.toFirestoreDocId(it)) }
+                DuesStorage.markPendingCloudDeletions(txIds = txPending)
+            }
+            current.copy(
+                accounts = current.accounts.filterNot { it.id == accountId },
+                transactions = current.transactions.filterNot { it.accountId == accountId }
+            )
+        }
+        if (shouldAutoSync(appContext)) {
+            viewModelScope.launch {
+                val res = cloudSyncRepository?.deleteDueAccountAndTransactions(accountId, removedTxIds)
+                if (res?.isSuccess == true) {
+                    val txPending = removedTxIds.flatMap { listOf(it, CloudSyncMappers.toFirestoreDocId(it)) }
+                    DuesStorage.clearPendingCloudDeletions(accountIds = pendingIds, txIds = txPending)
+                }
+            }
+        }
     }
 
     fun saveTransaction(
@@ -120,56 +163,100 @@ class DuesViewModel : ViewModel() {
         dateMillis: Long
     ) {
         if (amount <= 0L) return
+        val appContext = context.applicationContext
         val now = System.currentTimeMillis()
-        val current = _snapshot.value
-        val existing = transactionId?.let { id -> current.transactions.firstOrNull { it.id == id } }
-        val tx = if (existing != null) {
-            existing.copy(
-                type = type,
-                amount = amount,
-                note = note.trim(),
-                dateMillis = dateMillis
-            )
-        } else {
-            DueTransaction(
-                id = UUID.randomUUID().toString(),
-                accountId = accountId,
-                type = type,
-                amount = amount,
-                note = note.trim(),
-                dateMillis = dateMillis,
-                createdAtMillis = now
-            )
+        var savedTx: DueTransaction? = null
+        var updatedAccount: DueAccount? = null
+        DuesStorage.updateSnapshot(appContext) { current ->
+            val existing = transactionId?.let { id -> current.transactions.firstOrNull { it.id == id } }
+            val tx = if (existing != null) {
+                existing.copy(
+                    type = type,
+                    amount = amount,
+                    note = note.trim(),
+                    dateMillis = dateMillis,
+                    updatedAtMillis = now
+                )
+            } else {
+                DueTransaction(
+                    id = UUID.randomUUID().toString(),
+                    accountId = accountId,
+                    type = type,
+                    amount = amount,
+                    note = note.trim(),
+                    dateMillis = dateMillis,
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
+            }
+            savedTx = tx
+            val nextTransactions = if (existing != null) {
+                current.transactions.map { if (it.id == existing.id) tx else it }
+            } else {
+                listOf(tx) + current.transactions
+            }
+            val nextAccounts = current.accounts.map { acc ->
+                if (acc.id == accountId) {
+                    acc.copy(updatedAtMillis = now).also { updatedAccount = it }
+                } else {
+                    acc
+                }
+            }
+            current.copy(accounts = nextAccounts, transactions = nextTransactions)
         }
-        val nextTransactions = if (existing != null) {
-            current.transactions.map { if (it.id == existing.id) tx else it }
-        } else {
-            listOf(tx) + current.transactions
+        val txToSync = savedTx
+        val accToSync = updatedAccount
+        if (txToSync != null && shouldAutoSync(appContext)) {
+            viewModelScope.launch {
+                cloudSyncRepository?.upsertDueTransaction(txToSync)
+                if (accToSync != null) {
+                    cloudSyncRepository?.upsertDueAccount(accToSync)
+                }
+            }
         }
-        val nextAccounts = current.accounts.map { acc ->
-            if (acc.id == accountId) acc.copy(updatedAtMillis = now) else acc
-        }
-        commit(context, current.copy(accounts = nextAccounts, transactions = nextTransactions))
     }
 
     fun deleteTransaction(context: Context, transactionId: String) {
-        val current = _snapshot.value
-        val target = current.transactions.firstOrNull { it.id == transactionId } ?: return
+        val appContext = context.applicationContext
         val now = System.currentTimeMillis()
-        val nextAccounts = current.accounts.map { acc ->
-            if (acc.id == target.accountId) acc.copy(updatedAtMillis = now) else acc
+        val pendingTxIds = listOf(transactionId, CloudSyncMappers.toFirestoreDocId(transactionId))
+        var updatedAccount: DueAccount? = null
+        DuesStorage.markPendingCloudDeletions(txIds = pendingTxIds)
+        DuesStorage.updateSnapshot(appContext) { current ->
+            val target = current.transactions.firstOrNull { it.id == transactionId }
+            if (target == null) {
+                current
+            } else {
+                val nextAccounts = current.accounts.map { acc ->
+                    if (acc.id == target.accountId) {
+                        acc.copy(updatedAtMillis = now).also { updatedAccount = it }
+                    } else {
+                        acc
+                    }
+                }
+                current.copy(
+                    accounts = nextAccounts,
+                    transactions = current.transactions.filterNot { it.id == transactionId }
+                )
+            }
         }
-        val next = current.copy(
-            accounts = nextAccounts,
-            transactions = current.transactions.filterNot { it.id == transactionId }
-        )
-        commit(context, next)
+        val accToSync = updatedAccount
+        if (shouldAutoSync(appContext)) {
+            viewModelScope.launch {
+                val res = cloudSyncRepository?.deleteDueTransaction(transactionId)
+                if (res?.isSuccess == true) {
+                    DuesStorage.clearPendingCloudDeletions(txIds = pendingTxIds)
+                }
+                if (accToSync != null) {
+                    cloudSyncRepository?.upsertDueAccount(accToSync)
+                }
+            }
+        }
     }
 
-    private fun commit(context: Context, next: DuesKhataSnapshot) {
-        _snapshot.value = next
-        DuesStorage.save(context, next)
-        publishState(next, initialized = true)
+    private fun shouldAutoSync(appContext: Context): Boolean {
+        if (cloudSyncRepository == null || !CloudSyncPreferences.isAutoSyncEnabled(appContext)) return false
+        return runCatching { Firebase.auth.currentUser != null }.getOrDefault(false)
     }
 
     private fun publishState(snapshot: DuesKhataSnapshot, initialized: Boolean) {
@@ -184,5 +271,10 @@ class DuesViewModel : ViewModel() {
                 accountSummaries = summaries
             )
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        observeJob?.cancel()
     }
 }
