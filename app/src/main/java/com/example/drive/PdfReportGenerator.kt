@@ -16,6 +16,8 @@ import com.example.data.DueTransactionType
 import com.example.data.FamilyProfile
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
+import com.example.ui.components.formatDisplayTime
+import com.example.ui.components.formatDisplayTimeWithSeconds
 import com.example.ui.components.formatNeondraAmount
 import java.io.File
 import java.io.FileOutputStream
@@ -175,7 +177,7 @@ object PdfReportGenerator {
             appendLine("*Dues Khata Statement*")
             appendLine("Name: ${account.name}")
             if (account.phone.isNotBlank()) appendLine("Phone: ${account.phone}")
-            if (account.note.isNotBlank()) appendLine("Note: ${account.note}")
+            if (account.note.isNotBlank()) appendLine("Address: ${account.note}")
             appendLine("------------------------------")
             appendLine("Total Gave: ${formatNeondraAmount(summary.totalGave)}")
             appendLine("Total Got: ${formatNeondraAmount(summary.totalGot)}")
@@ -186,7 +188,8 @@ object PdfReportGenerator {
                 summary.transactions.take(20).forEachIndexed { idx, tx ->
                     val typeLabel = if (tx.type == DueTransactionType.YOU_GAVE) "GAVE (+)" else "GOT (-)"
                     val noteSuffix = if (tx.note.isNotBlank()) " • ${tx.note}" else ""
-                    appendLine("${idx + 1}. [${formatDisplayDate(tx.dateMillis)}] $typeLabel: ${formatNeondraAmount(tx.amount)}$noteSuffix")
+                    val txTimeMillis = tx.createdAtMillis.takeIf { it > 0L } ?: tx.dateMillis
+                    appendLine("${idx + 1}. [${formatDisplayDate(tx.dateMillis)} • ${formatDisplayTimeWithSeconds(txTimeMillis)}] $typeLabel: ${formatNeondraAmount(tx.amount)}$noteSuffix")
                 }
                 if (summary.transactions.size > 20) {
                     appendLine("... +${summary.transactions.size - 20} more entries")
@@ -494,8 +497,8 @@ object PdfReportGenerator {
 
         fun drawTableHeader(c: Canvas, topY: Float): Float {
             c.drawRect(MARGIN, topY, PAGE_WIDTH - MARGIN, topY + 22f, rowHeaderPaint)
-            c.drawText("Date", MARGIN + 6f, topY + 14.5f, cellBoldPaint)
-            c.drawText("Details / Note", MARGIN + 92f, topY + 14.5f, cellBoldPaint)
+            c.drawText("Date & Time", MARGIN + 6f, topY + 14.5f, cellBoldPaint)
+            c.drawText("Details / Note", MARGIN + 132f, topY + 14.5f, cellBoldPaint)
             c.drawText("Type", MARGIN + 390f, topY + 14.5f, cellBoldPaint)
             c.drawText("Amount", PAGE_WIDTH - MARGIN - 68f, topY + 14.5f, cellBoldPaint)
             return topY + 26f
@@ -515,8 +518,14 @@ object PdfReportGenerator {
                 y = drawTableHeader(canvas, y)
             }
 
-            canvas.drawText(formatDisplayDate(tx.dateMillis), MARGIN + 6f, y + 14f, cellTextPaint)
-            canvas.drawText(tx.note.ifBlank { "—" }.take(44), MARGIN + 92f, y + 14f, cellTextPaint)
+            val txTimeMillis = tx.createdAtMillis.takeIf { it > 0L } ?: tx.dateMillis
+            canvas.drawText(
+                "${formatDisplayDate(tx.dateMillis)} ${formatDisplayTime(txTimeMillis)}",
+                MARGIN + 6f,
+                y + 14f,
+                cellTextPaint
+            )
+            canvas.drawText(tx.note.ifBlank { "—" }.take(38), MARGIN + 132f, y + 14f, cellTextPaint)
             val isGave = tx.type == DueTransactionType.YOU_GAVE
             canvas.drawText(if (isGave) "GAVE" else "GOT", MARGIN + 390f, y + 14f, if (isGave) gavePaint else gotPaint)
             canvas.drawText(

@@ -46,11 +46,13 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Contacts
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.PictureAsPdf
 import androidx.compose.material.icons.rounded.ReceiptLong
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
@@ -106,6 +108,9 @@ import com.example.data.DueTransactionType
 import com.example.data.DuesOverallSummary
 import com.example.drive.PdfReportGenerator
 import com.example.ui.components.formatDisplayDate
+import com.example.ui.components.formatDisplayDateTime
+import com.example.ui.components.formatDisplayDateTimeShort
+import com.example.ui.components.formatDisplayTimeWithSeconds
 import com.example.ui.components.formatNeondraAmount
 import com.example.ui.components.rememberVoiceInputLauncher
 import com.example.ui.theme.AppLanguage
@@ -480,8 +485,8 @@ fun DuesScreen(
                         onValueChange = onSearchQueryChange,
                         placeholder = {
                             Text(
-                                if (lang == AppLanguage.URDU) "نام، فون یا نوٹ تلاش کریں..."
-                                else "Search name, phone, or note..."
+                                if (lang == AppLanguage.URDU) "نام، فون، ایڈریس یا نوٹ تلاش کریں..."
+                                else "Search name, phone, address, or note..."
                             )
                         },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
@@ -899,6 +904,26 @@ private fun DueAccountCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (summary.lastActivityMillis > 0L) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = formatDisplayDateTimeShort(summary.lastActivityMillis),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
 
                 Surface(
@@ -1222,8 +1247,9 @@ private fun DueAccountDetailSheet(
                                             fontWeight = FontWeight.Medium
                                         )
                                     }
+                                    val txAutoTimeMillis = tx.createdAtMillis.takeIf { it > 0L } ?: tx.dateMillis
                                     Text(
-                                        text = formatDisplayDate(tx.dateMillis),
+                                        text = "${formatDisplayDate(tx.dateMillis)} • ${formatDisplayTimeWithSeconds(txAutoTimeMillis)}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -1399,37 +1425,15 @@ private fun DueAccountEditorDialog(
                         .fillMaxWidth()
                         .testTag("dues_account_phone_input")
                 )
-                OutlinedButton(
-                    onClick = launchPhonebookPicker,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("dues_pick_phonebook_contact_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Contacts,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (lang == AppLanguage.URDU) {
-                            "فون بک سے کنٹیکٹ منتخب کریں"
-                        } else {
-                            "Contact from Phonebook"
-                        },
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
-                    label = { Text(if (lang == AppLanguage.URDU) "نوٹ / تفصیل (اختیاری)" else "Note / Details (Optional)") },
+                    label = { Text(if (lang == AppLanguage.URDU) "ایڈریس (اختیاری)" else "Address (Optional)") },
+                    leadingIcon = { Icon(Icons.Rounded.LocationOn, contentDescription = null) },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dues_account_address_input")
                 )
             }
         },
@@ -1586,6 +1590,10 @@ private fun DueTransactionEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
 
+                val autoSavedMillis = remember(initial?.id) {
+                    initial?.createdAtMillis?.takeIf { it > 0L } ?: System.currentTimeMillis()
+                }
+
                 OutlinedButton(
                     onClick = { showDatePicker = true },
                     shape = RoundedCornerShape(12.dp),
@@ -1594,6 +1602,36 @@ private fun DueTransactionEditorDialog(
                     Icon(Icons.Rounded.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(formatDisplayDate(dateMillis))
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dues_tx_auto_save_datetime")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = if (initial != null && initial.createdAtMillis > 0L) {
+                                formatDisplayDateTime(autoSavedMillis)
+                            } else {
+                                formatDisplayDateTimeShort(autoSavedMillis)
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         },
