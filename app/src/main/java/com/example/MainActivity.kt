@@ -19,14 +19,16 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material.icons.Icons
-import com.example.ui.icons.outlined.Groups
+import com.example.ui.icons.outlined.EventNote
 import androidx.compose.material.icons.outlined.Notifications
 import com.example.ui.icons.outlined.Public
 import com.example.ui.icons.outlined.ReceiptLong
-import com.example.ui.icons.rounded.Groups
+import com.example.ui.icons.outlined.StickyNote2
+import com.example.ui.icons.rounded.EventNote
 import androidx.compose.material.icons.rounded.Notifications
 import com.example.ui.icons.rounded.Public
 import com.example.ui.icons.rounded.ReceiptLong
+import com.example.ui.icons.rounded.StickyNote2
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -87,6 +89,7 @@ import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.CategoriesScreen
 import com.example.ui.screens.DuesScreen
 import com.example.ui.screens.FamiliesScreen
+import com.example.ui.screens.NotesScreen
 import com.example.ui.screens.RemindersScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.screens.WorldScreen
@@ -98,10 +101,12 @@ import com.example.ui.theme.ThemePreferences
 import com.example.ui.theme.stringsForLanguage
 import com.example.ui.viewmodel.DuesViewModel
 import com.example.ui.viewmodel.LedgerViewModel
+import com.example.ui.viewmodel.NotesViewModel
 
-const val ROUTE_FAMILIES = "families"
-const val ROUTE_WORLD = "world"
 const val ROUTE_DUES = "dues"
+const val ROUTE_FAMILIES = "families"
+const val ROUTE_NOTES = "notes"
+const val ROUTE_WORLD = "world"
 const val ROUTE_REMINDERS = "reminders"
 const val ROUTE_DETAIL = "detail"
 const val ROUTE_EDITOR = "editor"
@@ -113,9 +118,10 @@ private enum class TopTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
-    FAMILIES(ROUTE_FAMILIES, R.string.nav_families, Icons.Rounded.Groups, Icons.Outlined.Groups),
-    WORLD(ROUTE_WORLD, R.string.nav_world, Icons.Rounded.Public, Icons.Outlined.Public),
     DUES(ROUTE_DUES, R.string.nav_dues, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
+    EVENTS(ROUTE_FAMILIES, R.string.nav_events, Icons.Rounded.EventNote, Icons.Outlined.EventNote),
+    NOTES(ROUTE_NOTES, R.string.nav_notes, Icons.Rounded.StickyNote2, Icons.Outlined.StickyNote2),
+    WORLD(ROUTE_WORLD, R.string.nav_world, Icons.Rounded.Public, Icons.Outlined.Public),
     REMINDERS(ROUTE_REMINDERS, R.string.nav_reminders, Icons.Rounded.Notifications, Icons.Outlined.Notifications)
 }
 
@@ -231,7 +237,6 @@ fun OccasionDiaryAppShell(
     val context = LocalContext.current
 
     val dashboardState by viewModel.dashboardState.collectAsStateWithLifecycle()
-    val dateRangeFilter by viewModel.dateRangeFilter.collectAsStateWithLifecycle()
     val isSaving by viewModel.isSaving.collectAsStateWithLifecycle()
     val actionMessage by viewModel.actionMessage.collectAsStateWithLifecycle()
     val localBackupStatus by viewModel.localBackupStatus.collectAsStateWithLifecycle()
@@ -385,9 +390,10 @@ fun OccasionDiaryAppShell(
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
                             val tabLabel = when (tab) {
-                                TopTab.FAMILIES -> strings.navFamilies
-                                TopTab.WORLD -> strings.navWorld
                                 TopTab.DUES -> strings.navDues
+                                TopTab.EVENTS -> strings.navEvents
+                                TopTab.NOTES -> strings.navNotes
+                                TopTab.WORLD -> strings.navWorld
                                 TopTab.REMINDERS -> strings.navSettings
                             }
                             NavigationBarItem(
@@ -431,9 +437,10 @@ fun OccasionDiaryAppShell(
                         TopTab.entries.forEach { tab ->
                             val selected = currentRoute == tab.route
                             val tabLabel = when (tab) {
-                                TopTab.FAMILIES -> strings.navFamilies
-                                TopTab.WORLD -> strings.navWorld
                                 TopTab.DUES -> strings.navDues
+                                TopTab.EVENTS -> strings.navEvents
+                                TopTab.NOTES -> strings.navNotes
+                                TopTab.WORLD -> strings.navWorld
                                 TopTab.REMINDERS -> strings.navSettings
                             }
                             NavigationRailItem(
@@ -468,7 +475,7 @@ fun OccasionDiaryAppShell(
 
                 NavHost(
                     navController = navController,
-                    startDestination = ROUTE_FAMILIES,
+                    startDestination = ROUTE_DUES,
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(ROUTE_FAMILIES) {
@@ -529,9 +536,6 @@ fun OccasionDiaryAppShell(
                                 prefilledEventType = null
                                 navController.navigate(ROUTE_EDITOR)
                             },
-                            dateRangeFilter = dateRangeFilter,
-                            onDateRangeChange = viewModel::setDateRangeFilter,
-                            onClearDateRange = viewModel::clearDateRangeFilter,
                             onRenameEventGroup = { activityIds, eventIds, newTitle ->
                                 viewModel.renameEventGroup(
                                     activityIds = activityIds,
@@ -552,6 +556,57 @@ fun OccasionDiaryAppShell(
                             onActivityClick = { act ->
                                 selectedActivityId = act.id
                                 navController.navigate(ROUTE_DETAIL)
+                            }
+                        )
+                    }
+
+                    composable(ROUTE_NOTES) {
+                        val notesViewModel: NotesViewModel = viewModel(
+                            factory = viewModelFactory {
+                                initializer {
+                                    NotesViewModel(cloudSyncRepository = cloudSyncRepository)
+                                }
+                            }
+                        )
+                        LaunchedEffect(Unit) {
+                            notesViewModel.init(context)
+                        }
+                        val notesUiState by notesViewModel.uiState.collectAsStateWithLifecycle()
+                        NotesScreen(
+                            uiState = notesUiState,
+                            onSearchQueryChange = notesViewModel::setSearchQuery,
+                            onCategoryFilterChange = notesViewModel::setCategoryFilter,
+                            onShowArchivedChange = notesViewModel::setShowArchived,
+                            onToggleGridView = notesViewModel::toggleGridView,
+                            onSortOrderChange = notesViewModel::setSortOrder,
+                            onSaveNote = { noteId, title, content, checklist, isChecklistMode, isPinned, isArchived, colorTone, category ->
+                                notesViewModel.saveNote(
+                                    context = context,
+                                    noteId = noteId,
+                                    title = title,
+                                    content = content,
+                                    checklist = checklist,
+                                    isChecklistMode = isChecklistMode,
+                                    isPinned = isPinned,
+                                    isArchived = isArchived,
+                                    colorTone = colorTone,
+                                    category = category
+                                )
+                            },
+                            onTogglePin = { id -> notesViewModel.togglePin(context, id) },
+                            onToggleArchive = { id -> notesViewModel.toggleArchive(context, id) },
+                            onToggleChecklistItem = { noteId, itemId ->
+                                notesViewModel.toggleChecklistItem(context, noteId, itemId)
+                            },
+                            onDuplicateNote = { id -> notesViewModel.duplicateNote(context, id) },
+                            onDeleteNote = { id ->
+                                notesViewModel.deleteNote(
+                                    context = context,
+                                    noteId = id,
+                                    onMovedToTrash = { trashId, msg ->
+                                        viewModel.notifyExternalTrashAdded(trashId, msg)
+                                    }
+                                )
                             }
                         )
                     }

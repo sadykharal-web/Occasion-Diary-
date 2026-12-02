@@ -188,3 +188,94 @@ val Icons.Outlined.ReceiptLong: ImageVector
         }
         return _receiptLong!!
     }
+
+private var _stickyNote2: ImageVector? = null
+val Icons.Outlined.StickyNote2: ImageVector
+    get() {
+        if (_stickyNote2 != null) return _stickyNote2!!
+        _stickyNote2 = materialIcon(name = "StickyNote2") {
+            materialPath {
+                moveTo(19.0f, 5.0f)
+                verticalLineToRelative(9.0f)
+                lineToRelative(-5.0f, 0f)
+                lineToRelative(0f, 5.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(5.0f)
+                horizontalLineTo(19.0f)
+                moveTo(19.0f, 3.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(10.0f)
+                lineToRelative(6.0f, -6.0f)
+                verticalLineTo(5.0f)
+                curveTo(21.0f, 3.9f, 20.1f, 3.0f, 19.0f, 3.0f)
+                close()
+                moveTo(12.0f, 14.0f)
+                horizontalLineTo(7.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineToRelative(5.0f)
+                verticalLineTo(14.0f)
+                close()
+                moveTo(17.0f, 10.0f)
+                horizontalLineTo(7.0f)
+                verticalLineTo(8.0f)
+                horizontalLineToRelative(10.0f)
+                verticalLineTo(10.0f)
+                close()
+            }
+        }
+        return _stickyNote2!!
+    }
+
+private var _eventNote: ImageVector? = null
+val Icons.Outlined.EventNote: ImageVector
+    get() {
+        if (_eventNote != null) return _eventNote!!
+        _eventNote = materialIcon(name = "EventNote") {
+            materialPath {
+                moveTo(19.0f, 3.0f)
+                horizontalLineToRelative(-1.0f)
+                lineTo(18.0f, 1f)
+                horizontalLineToRelative(-2.0f)
+                verticalLineToRelative(2f)
+                lineTo(8.0f, 3.0f)
+                lineTo(8.0f, 1f)
+                lineTo(6.0f, 1f)
+                verticalLineToRelative(2f)
+                lineTo(5.0f, 3.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                lineTo(21.0f, 5.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(19.0f, 19.0f)
+                lineTo(5.0f, 19.0f)
+                lineTo(5.0f, 9.0f)
+                horizontalLineToRelative(14.0f)
+                verticalLineToRelative(10.0f)
+                close()
+                moveTo(5.0f, 7.0f)
+                lineTo(5.0f, 5.0f)
+                horizontalLineToRelative(14.0f)
+                verticalLineToRelative(2f)
+                lineTo(5.0f, 7.0f)
+                close()
+                moveTo(7.0f, 11.0f)
+                horizontalLineToRelative(10.0f)
+                verticalLineToRelative(2f)
+                lineTo(7.0f, 13.0f)
+                close()
+                moveTo(7.0f, 15.0f)
+                horizontalLineToRelative(7.0f)
+                verticalLineToRelative(2f)
+                lineTo(7.0f, 17.0f)
+                close()
+            }
+        }
+        return _eventNote!!
+    }

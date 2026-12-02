@@ -28,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import com.example.ui.icons.automirrored.rounded.CompareArrows
 import com.example.ui.icons.automirrored.rounded.EventNote
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import com.example.ui.icons.automirrored.rounded.Sort
 import com.example.ui.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.Add
 import com.example.ui.icons.rounded.BarChart
@@ -36,7 +35,6 @@ import com.example.ui.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DateRange
 import com.example.ui.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import com.example.ui.icons.rounded.EventNote
@@ -52,10 +50,6 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -73,7 +67,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -117,11 +110,9 @@ import com.example.ui.theme.LocalAppStrings
 import com.example.ui.theme.NotoArabicFamily
 import com.example.ui.theme.OutBadgeFgDark
 import com.example.ui.theme.OutBadgeFgLight
-import com.example.ui.viewmodel.DateRangeFilter
 import com.example.ui.viewmodel.LedgerDashboardData
 import com.example.ui.viewmodel.LedgerFilter
 import com.example.ui.viewmodel.LedgerSortOrder
-import java.util.Calendar
 import java.util.Locale
 
 enum class FamiliesTab {
@@ -132,15 +123,13 @@ enum class FamiliesTab {
 }
 
 enum class FamiliesSortOrder(val label: String) {
-    FN("By FN"),
     NAME("By Name"),
-    EVENT("By Event")
+    EVENT("By Events")
 }
 
 fun FamiliesSortOrder.localizedLabel(lang: AppLanguage): String = when (this) {
-    FamiliesSortOrder.FN -> lang.pick("By FN", "FN کے مطابق", "FN के अनुसार")
     FamiliesSortOrder.NAME -> lang.pick("By Name", "نام کے مطابق", "नाम के अनुसार")
-    FamiliesSortOrder.EVENT -> lang.pick("By Event", "تقریب کے مطابق", "इवेंट के अनुसार")
+    FamiliesSortOrder.EVENT -> lang.pick("By Events", "ایونٹس کے مطابق", "इवेंट्स के अनुसार")
 }
 
 internal fun sortFamiliesDirectory(
@@ -149,12 +138,6 @@ internal fun sortFamiliesDirectory(
     sortOrder: FamiliesSortOrder
 ): List<FamilyProfile> {
     return when (sortOrder) {
-        FamiliesSortOrder.FN -> families.sortedWith(
-            compareBy<FamilyProfile> { it.familyId.trim().isEmpty() }
-                .thenBy { it.familyId.trim().toIntOrNull() ?: Int.MAX_VALUE }
-                .thenBy { it.familyId.trim().lowercase(Locale.ENGLISH) }
-                .thenBy { it.name.trim().lowercase(Locale.ENGLISH) }
-        )
         FamiliesSortOrder.NAME -> families.sortedWith(
             compareBy<FamilyProfile> { it.name.trim().isEmpty() }
                 .thenBy { it.name.trim().lowercase(Locale.ENGLISH) }
@@ -192,19 +175,6 @@ internal fun sortEventDirectoryGroups(
     sortOrder: FamiliesSortOrder
 ): List<EventDirectoryGroup> {
     return when (sortOrder) {
-        FamiliesSortOrder.FN -> groups.sortedWith(
-            compareBy<EventDirectoryGroup> { grp ->
-                grp.entries.mapNotNull { it.familyId.trim().toIntOrNull() }.minOrNull() ?: Int.MAX_VALUE
-            }
-                .thenBy { grp -> grp.entries.none { it.familyId.isNotBlank() } }
-                .thenBy { grp ->
-                    grp.entries.filter { it.familyId.isNotBlank() }
-                        .minOfOrNull { it.familyId.trim().lowercase(Locale.ENGLISH) }
-                        .orEmpty()
-                }
-                .thenByDescending { it.dayStartMillis }
-                .thenBy { it.title.trim().lowercase(Locale.ENGLISH) }
-        )
         FamiliesSortOrder.NAME -> groups.sortedWith(
             compareBy<EventDirectoryGroup> { grp ->
                 grp.entries.none { it.name.isNotBlank() }
@@ -272,9 +242,6 @@ fun FamiliesScreen(
     onQuickNeondraClick: () -> Unit = {},
     onAddClick: () -> Unit = {},
     onEditActivityClick: (ActivityRecord) -> Unit = {},
-    dateRangeFilter: DateRangeFilter = DateRangeFilter(),
-    onDateRangeChange: (startMillis: Long?, endMillis: Long?, presetLabel: String?) -> Unit = { _, _, _ -> },
-    onClearDateRange: () -> Unit = {},
     onRenameEventGroup: (activityIds: List<String>, eventIds: List<String>, newTitle: String) -> Unit = { _, _, _ -> },
     onDeleteEventGroup: (activityIds: List<String>, eventIds: List<String>) -> Unit = { _, _ -> },
     selectedSingleFamilyId: String? = null,
@@ -290,9 +257,7 @@ fun FamiliesScreen(
     var selectedTab by rememberSaveable { mutableStateOf(FamiliesTab.FAMILIES) }
     var search by rememberSaveable { mutableStateOf("") }
     var compareFamilyQuery by rememberSaveable { mutableStateOf("") }
-    var sortOrder by rememberSaveable { mutableStateOf(FamiliesSortOrder.FN) }
-    var showDateFilterMenu by remember { mutableStateOf(false) }
-    var showCustomDatePicker by remember { mutableStateOf(false) }
+    var sortOrder by rememberSaveable { mutableStateOf(FamiliesSortOrder.NAME) }
     var showAnalyticsSheet by remember { mutableStateOf(false) }
     var editingFamily by remember { mutableStateOf<FamilyProfile?>(null) }
     var showFamilyDialog by remember { mutableStateOf(false) }
@@ -313,64 +278,41 @@ fun FamiliesScreen(
     val catalog = data?.catalog ?: DropdownCatalog()
 
     val ledgerSortOrder = when (sortOrder) {
-        FamiliesSortOrder.FN -> LedgerSortOrder.FN
         FamiliesSortOrder.NAME -> LedgerSortOrder.NAME_AZ
         FamiliesSortOrder.EVENT -> LedgerSortOrder.EVENT_NAME
     }
 
-    val dateFilteredActivities = remember(activities, dateRangeFilter) {
-        if (!dateRangeFilter.isActive) activities
-        else filterLedgerActivities(
-            activities = activities,
-            searchQuery = "",
-            selectedFilter = LedgerFilter.ALL,
-            selectedAddress = null,
-            dateRangeFilter = dateRangeFilter
-        )
-    }
-
-    val filteredEntries = remember(activities, search, dateRangeFilter, ledgerSortOrder) {
+    val filteredEntries = remember(activities, search, ledgerSortOrder) {
         filterLedgerActivities(
             activities = activities,
             searchQuery = search,
             selectedFilter = LedgerFilter.ALL,
             selectedAddress = null,
-            dateRangeFilter = dateRangeFilter,
+            dateRangeFilter = com.example.ui.viewmodel.DateRangeFilter(),
             sortOrder = ledgerSortOrder
         )
     }
 
-    val activitiesByFamilyDocId = remember(families, dateFilteredActivities) {
+    val activitiesByFamilyDocId = remember(families, activities) {
         families.associate { fam ->
-            fam.id to dateFilteredActivities.filter { act ->
+            fam.id to activities.filter { act ->
                 FamilyIdentityMatcher.activityBelongsToFamily(act, fam)
             }
         }
     }
 
-    val eventGroups = remember(dateFilteredActivities, events, dateRangeFilter) {
-        val visibleEvents = if (!dateRangeFilter.isActive) events else {
-            val rangeStart = dateRangeFilter.startDateMillis?.let(::localDayStartMillis)
-            val rangeEnd = (dateRangeFilter.endDateMillis ?: dateRangeFilter.startDateMillis)?.let(::localDayEndMillis)
-            events.filter { evt ->
-                (rangeStart == null || evt.eventDateMillis >= rangeStart) &&
-                    (rangeEnd == null || evt.eventDateMillis <= rangeEnd)
-            }
-        }
-        buildEventDirectoryGroups(activities = dateFilteredActivities, events = visibleEvents)
+    val eventGroups = remember(activities, events) {
+        buildEventDirectoryGroups(activities = activities, events = events)
     }
 
-    val filteredFamilies = remember(families, activitiesByFamilyDocId, search, sortOrder, dateRangeFilter) {
+    val filteredFamilies = remember(families, activitiesByFamilyDocId, search, sortOrder) {
         val q = search.trim()
         val matched = families.filter { fam ->
-            val famActs = activitiesByFamilyDocId[fam.id].orEmpty()
-            val matchesDate = !dateRangeFilter.isActive || famActs.isNotEmpty()
-            val matchesSearch = q.isEmpty() ||
+            q.isEmpty() ||
                 fam.name.contains(q, ignoreCase = true) ||
                 fam.familyId.contains(q, ignoreCase = true) ||
                 fam.fatherName.contains(q, ignoreCase = true) ||
                 fam.address.contains(q, ignoreCase = true)
-            matchesDate && matchesSearch
         }
         sortFamiliesDirectory(
             families = matched,
@@ -412,42 +354,6 @@ fun FamiliesScreen(
             },
             onDismiss = { showAnalyticsSheet = false }
         )
-    }
-
-    if (showCustomDatePicker) {
-        val pickerState = rememberDateRangePickerState(
-            initialSelectedStartDateMillis = dateRangeFilter.startDateMillis,
-            initialSelectedEndDateMillis = dateRangeFilter.endDateMillis
-        )
-        DatePickerDialog(
-            onDismissRequest = { showCustomDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val s = pickerState.selectedStartDateMillis
-                        val e = pickerState.selectedEndDateMillis ?: s
-                        if (s != null) {
-                            val label = if (e != null && e != s) {
-                                "${formatDisplayDate(s)} - ${formatDisplayDate(e)}"
-                            } else {
-                                formatDisplayDate(s)
-                            }
-                            onDateRangeChange(s, e, label)
-                        }
-                        showCustomDatePicker = false
-                    }
-                ) {
-                    Text(lang.pick("Apply", "لاگو کریں", "लागू करें"))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCustomDatePicker = false }) {
-                    Text(strings.cancelLabel)
-                }
-            }
-        ) {
-            DateRangePicker(state = pickerState, modifier = Modifier.height(420.dp))
-        }
     }
 
     if (showFamilyDialog) {
@@ -699,8 +605,7 @@ fun FamiliesScreen(
 
                 is UiState.Success -> {
                     val hasAnyActiveFilterOrSort = search.isNotBlank() ||
-                        dateRangeFilter.isActive ||
-                        sortOrder != FamiliesSortOrder.FN
+                        sortOrder != FamiliesSortOrder.NAME
 
                     LazyColumn(
                         modifier = Modifier
@@ -913,180 +818,94 @@ fun FamiliesScreen(
                             }
 
                             item(key = "families_tools_and_sort_row") {
-                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Row(
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AssistChip(
+                                        onClick = { showAnalyticsSheet = true },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.BarChart,
+                                                contentDescription = strings.analyticsCharts,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = strings.analyticsCharts,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        },
                                         modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        AssistChip(
-                                            onClick = { showAnalyticsSheet = true },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.BarChart,
-                                                    contentDescription = strings.analyticsCharts,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(16.dp)
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("ledger_analytics_button")
+                                    )
+
+                                    FamiliesSortOrder.entries.forEach { option ->
+                                        val isSelected = sortOrder == option
+                                        FilterChip(
+                                            selected = isSelected,
+                                            onClick = { sortOrder = option },
+                                            label = {
+                                                Text(
+                                                    text = option.localizedLabel(lang),
+                                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
                                             },
-                                            label = { Text(strings.analyticsCharts, fontWeight = FontWeight.SemiBold) },
-                                            modifier = Modifier.testTag("ledger_analytics_button")
-                                        )
-
-                                        Box {
-                                            AssistChip(
-                                                onClick = { showDateFilterMenu = true },
-                                                leadingIcon = {
+                                            leadingIcon = if (isSelected) {
+                                                {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.DateRange,
-                                                        contentDescription = strings.dateFilter,
-                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        imageVector = Icons.Rounded.Check,
+                                                        contentDescription = null,
                                                         modifier = Modifier.size(16.dp)
                                                     )
-                                                },
-                                                label = {
-                                                    Text(
-                                                        text = dateRangeFilter.presetLabel ?: strings.dateFilter,
-                                                        fontWeight = if (dateRangeFilter.isActive) FontWeight.Bold else FontWeight.SemiBold
-                                                    )
-                                                },
-                                                modifier = Modifier.testTag("ledger_date_filter_button")
-                                            )
-                                            DropdownMenu(
-                                                expanded = showDateFilterMenu,
-                                                onDismissRequest = { showDateFilterMenu = false }
-                                            ) {
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("All Dates", "تمام تاریخیں", "सभी तारीखें")) },
-                                                    onClick = {
-                                                        onClearDateRange()
-                                                        showDateFilterMenu = false
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("Today", "آج", "आज")) },
-                                                    onClick = {
-                                                        val now = System.currentTimeMillis()
-                                                        onDateRangeChange(now, now, lang.pick("Today", "آج", "आज"))
-                                                        showDateFilterMenu = false
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("Last 7 Days", "آخری 7 دن", "पिछले 7 दिन")) },
-                                                    onClick = {
-                                                        val now = System.currentTimeMillis()
-                                                        onDateRangeChange(now - 6L * 86_400_000L, now, lang.pick("7 Days", "7 دن", "7 दिन"))
-                                                        showDateFilterMenu = false
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("This Month", "اس ماہ", "इस महीने")) },
-                                                    onClick = {
-                                                        val cal = Calendar.getInstance()
-                                                        cal.set(Calendar.DAY_OF_MONTH, 1)
-                                                        onDateRangeChange(cal.timeInMillis, System.currentTimeMillis(), lang.pick("This Month", "اس ماہ", "इस महीने"))
-                                                        showDateFilterMenu = false
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("This Year", "اس سال", "इस साल")) },
-                                                    onClick = {
-                                                        val cal = Calendar.getInstance()
-                                                        cal.set(Calendar.MONTH, Calendar.JANUARY)
-                                                        cal.set(Calendar.DAY_OF_MONTH, 1)
-                                                        onDateRangeChange(cal.timeInMillis, System.currentTimeMillis(), lang.pick("This Year", "اس سال", "इस साल"))
-                                                        showDateFilterMenu = false
-                                                    }
-                                                )
-                                                DropdownMenuItem(
-                                                    text = { Text(lang.pick("Custom Date Range...", "اپنی مرضی کی تاریخ...", "कस्टम तारीख चुनें...")) },
-                                                    onClick = {
-                                                        showDateFilterMenu = false
-                                                        showCustomDatePicker = true
-                                                    }
-                                                )
-                                            }
-                                        }
-
-                                        if (hasAnyActiveFilterOrSort) {
-                                            AssistChip(
-                                                onClick = {
-                                                    search = ""
-                                                    onClearDateRange()
-                                                    sortOrder = FamiliesSortOrder.FN
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.Clear,
-                                                        contentDescription = null,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                },
-                                                label = { Text(strings.reset) },
-                                                modifier = Modifier.testTag("ledger_clear_filters_button")
-                                            )
-                                        }
+                                                }
+                                            } else null,
+                                            shape = RoundedCornerShape(12.dp),
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                                                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                            ),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("families_sort_${option.name.lowercase(Locale.ENGLISH)}")
+                                        )
                                     }
 
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.Sort,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = "${strings.sortPrefix}:",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                fontWeight = FontWeight.SemiBold,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                        FamiliesSortOrder.entries.forEach { option ->
-                                            val isSelected = sortOrder == option
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = { sortOrder = option },
-                                                label = {
-                                                    Text(
-                                                        text = option.localizedLabel(lang),
-                                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                                        maxLines = 1,
-                                                        softWrap = false
-                                                    )
-                                                },
-                                                leadingIcon = if (isSelected) {
-                                                    {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Check,
-                                                            contentDescription = null,
-                                                            modifier = Modifier.size(16.dp)
-                                                        )
-                                                    }
-                                                } else null,
-                                                shape = RoundedCornerShape(12.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                                    selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                                ),
-                                                modifier = Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .testTag("families_sort_${option.name.lowercase(Locale.ENGLISH)}")
-                                            )
-                                        }
+                                    if (hasAnyActiveFilterOrSort) {
+                                        AssistChip(
+                                            onClick = {
+                                                search = ""
+                                                sortOrder = FamiliesSortOrder.NAME
+                                            },
+                                            leadingIcon = {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Clear,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = strings.reset,
+                                                    maxLines = 1,
+                                                    softWrap = false
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("ledger_clear_filters_button")
+                                        )
                                     }
                                 }
                             }

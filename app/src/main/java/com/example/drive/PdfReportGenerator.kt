@@ -14,11 +14,14 @@ import com.example.data.ActivityRecord
 import com.example.data.DueAccountSummary
 import com.example.data.DueTransactionType
 import com.example.data.FamilyProfile
+import com.example.data.NoteItem
 import com.example.ui.components.formatDisplayDate
 import com.example.ui.components.formatDisplayDateTime
+import com.example.ui.components.formatDisplayDateTimeShort
 import com.example.ui.components.formatDisplayTime
 import com.example.ui.components.formatDisplayTimeWithSeconds
 import com.example.ui.components.formatNeondraAmount
+import com.example.ui.theme.AppLanguage
 import java.io.File
 import java.io.FileOutputStream
 
@@ -209,6 +212,52 @@ object PdfReportGenerator {
         val file = createPdfFile(context, "${safeName}.pdf")
         writeDuesAccountPdf(file = file, summary = summary)
         launchPdfShare(context, file, "Dues Statement - ${summary.account.name}")
+    }
+
+    fun shareNoteText(
+        context: Context,
+        note: NoteItem,
+        language: AppLanguage
+    ) {
+        val title = note.title.ifBlank { language.pick("Note", "نوٹ", "नोट") }
+        launchTextShare(context, subject = title, body = note.toShareText(language))
+    }
+
+    fun shareNotePdf(
+        context: Context,
+        note: NoteItem,
+        language: AppLanguage
+    ): Result<Unit> = runCatching {
+        val rawTitle = note.title.ifBlank { "Note" }
+        val safeName = "Note_$rawTitle"
+            .replace(Regex("[^a-zA-Z0-9_-]"), "_")
+            .take(40)
+        val file = createPdfFile(context, "${safeName}.pdf")
+        writeNotesPdf(
+            file = file,
+            reportTitle = rawTitle.take(46),
+            reportSubtitle = "${note.category.localizedLabel(language)}  •  Edited ${formatDisplayDateTimeShortSafe(note.updatedAtMillis)}",
+            notes = listOf(note),
+            language = language
+        )
+        launchPdfShare(context, file, rawTitle)
+    }
+
+    fun shareAllNotesPdf(
+        context: Context,
+        notes: List<NoteItem>,
+        title: String,
+        language: AppLanguage
+    ): Result<Unit> = runCatching {
+        val file = createPdfFile(context, "Family_Notes_Collection.pdf")
+        writeNotesPdf(
+            file = file,
+            reportTitle = title,
+            reportSubtitle = "${notes.size} notes  •  Generated ${formatDisplayDate(System.currentTimeMillis())}",
+            notes = notes,
+            language = language
+        )
+        launchPdfShare(context, file, title)
     }
 
     private fun createPdfFile(context: Context, fileName: String): File {
@@ -536,6 +585,136 @@ object PdfReportGenerator {
             )
             canvas.drawLine(MARGIN, y + rowHeight - 2f, PAGE_WIDTH - MARGIN, y + rowHeight - 2f, rowBorderPaint)
             y += rowHeight
+        }
+
+        doc.finishPage(page)
+        FileOutputStream(file).use { out ->
+            doc.writeTo(out)
+        }
+        doc.close()
+    }
+
+    private fun formatDisplayDateTimeShortSafe(millis: Long): String =
+        formatDisplayDateTimeShort(millis)
+
+    private fun writeNotesPdf(
+        file: File,
+        reportTitle: String,
+        reportSubtitle: String,
+        notes: List<NoteItem>,
+        language: AppLanguage
+    ) {
+        val doc = PdfDocument()
+        val headerBgPaint = Paint().apply { color = Color.rgb(79, 55, 139) }
+        val headerTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 18f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val headerSubPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb(230, 255, 255, 255)
+            textSize = 10.5f
+        }
+        val noteTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(22, 28, 38)
+            textSize = 12f
+            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        }
+        val metaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(98, 108, 124)
+            textSize = 9f
+        }
+        val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(42, 50, 62)
+            textSize = 10f
+        }
+        val borderPaint = Paint().apply {
+            color = Color.rgb(218, 224, 234)
+            strokeWidth = 0.9f
+        }
+
+        var pageNumber = 1
+        var page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+        var canvas = page.canvas
+
+        fun drawTopHeader(c: Canvas, firstPage: Boolean): Float {
+            return if (firstPage) {
+                c.drawRoundRect(
+                    RectF(MARGIN, MARGIN, PAGE_WIDTH - MARGIN, MARGIN + 66f),
+                    12f,
+                    12f,
+                    headerBgPaint
+                )
+                c.drawText(reportTitle.take(46), MARGIN + 16f, MARGIN + 28f, headerTitlePaint)
+                c.drawText(reportSubtitle.take(78), MARGIN + 16f, MARGIN + 48f, headerSubPaint)
+                MARGIN + 82f
+            } else {
+                c.drawText("$reportTitle (Page $pageNumber)", MARGIN, MARGIN + 16f, noteTitlePaint)
+                MARGIN + 32f
+            }
+        }
+
+        fun ensureSpace(neededHeight: Float, curY: Float): Float {
+            if (curY + neededHeight <= PAGE_HEIGHT - MARGIN) return curY
+            doc.finishPage(page)
+            pageNumber++
+            page = doc.startPage(PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, pageNumber).create())
+            canvas = page.canvas
+            return drawTopHeader(canvas, false)
+        }
+
+        fun wrapLine(text: String, maxChars: Int = 82): List<String> {
+            val out = mutableListOf<String>()
+            text.split('\n').forEach { para ->
+                if (para.length <= maxChars) {
+                    out.add(para)
+                } else {
+                    var start = 0
+                    while (start < para.length) {
+                        val end = (start + maxChars).coerceAtMost(para.length)
+                        out.add(para.substring(start, end))
+                        start = end
+                    }
+                }
+            }
+            return out
+        }
+
+        var y = drawTopHeader(canvas, true)
+        notes.forEachIndexed { idx, note ->
+            y = ensureSpace(46f, y)
+            val titleText = note.title.ifBlank { language.pick("Untitled Note", "بغیر عنوان نوٹ", "बिना शीर्षक नोट") }
+            val pinMark = if (note.isPinned) "[Pinned] " else ""
+            canvas.drawText("$pinMark$titleText".take(70), MARGIN, y + 12f, noteTitlePaint)
+            y += 16f
+
+            val meta = "${note.category.localizedLabel(language)}  •  Updated ${formatDisplayDateTimeShort(note.updatedAtMillis)}"
+            canvas.drawText(meta, MARGIN, y + 10f, metaPaint)
+            y += 16f
+
+            if (note.content.isNotBlank()) {
+                wrapLine(note.content).forEach { line ->
+                    y = ensureSpace(16f, y)
+                    canvas.drawText(line, MARGIN, y + 11f, bodyPaint)
+                    y += 14f
+                }
+            }
+            if (note.checklist.isNotEmpty()) {
+                note.checklist.forEach { item ->
+                    val prefix = if (item.isChecked) "[x] " else "[ ] "
+                    wrapLine("$prefix${item.text}", maxChars = 78).forEach { line ->
+                        y = ensureSpace(16f, y)
+                        canvas.drawText(line, MARGIN + 8f, y + 11f, bodyPaint)
+                        y += 14f
+                    }
+                }
+            }
+
+            if (idx < notes.lastIndex) {
+                y = ensureSpace(14f, y)
+                canvas.drawLine(MARGIN, y + 4f, PAGE_WIDTH - MARGIN, y + 4f, borderPaint)
+                y += 14f
+            }
         }
 
         doc.finishPage(page)

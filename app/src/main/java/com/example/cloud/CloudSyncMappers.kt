@@ -11,6 +11,10 @@ import com.example.data.DuesIdentityMatcher
 import com.example.data.EventEntry
 import com.example.data.FamilyIdentityMatcher
 import com.example.data.FamilyProfile
+import com.example.data.NoteCategory
+import com.example.data.NoteColorTone
+import com.example.data.NoteItem
+import com.example.data.NotesStorage
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import java.text.SimpleDateFormat
@@ -25,12 +29,14 @@ data class CloudBundle(
     val events: List<EventEntry> = emptyList(),
     val dueAccounts: List<DueAccount> = emptyList(),
     val dueTransactions: List<DueTransaction> = emptyList(),
+    val notes: List<NoteItem> = emptyList(),
     val existingFamilyIds: Set<String> = emptySet(),
     val existingCategoryIds: Set<String> = emptySet(),
     val existingActivityIds: Set<String> = emptySet(),
     val existingEventIds: Set<String> = emptySet(),
     val existingDueAccountIds: Set<String> = emptySet(),
-    val existingDueTransactionIds: Set<String> = emptySet()
+    val existingDueTransactionIds: Set<String> = emptySet(),
+    val existingNoteIds: Set<String> = emptySet()
 )
 
 data class CloudSyncDiff(
@@ -46,16 +52,20 @@ data class CloudSyncDiff(
     val dueTransactionsToPush: List<DueTransaction> = emptyList(),
     val dueAccountsToPull: List<DueAccount> = emptyList(),
     val dueTransactionsToPull: List<DueTransaction> = emptyList(),
+    val notesToPush: List<NoteItem> = emptyList(),
+    val notesToPull: List<NoteItem> = emptyList(),
     val localFamilyIdRemaps: Map<String, String> = emptyMap(),
     val localCategoryIdRemaps: Map<String, String> = emptyMap(),
     val localActivityIdRemaps: Map<String, String> = emptyMap(),
     val localEventIdRemaps: Map<String, String> = emptyMap(),
     val localDueAccountIdRemaps: Map<String, String> = emptyMap(),
     val localDueTransactionIdRemaps: Map<String, String> = emptyMap(),
+    val localNoteIdRemaps: Map<String, String> = emptyMap(),
     val cloudFamilyIdsToDelete: List<String> = emptyList(),
     val cloudCategoryIdsToDelete: List<String> = emptyList(),
     val cloudDueAccountIdsToDelete: List<String> = emptyList(),
-    val cloudDueTransactionIdsToDelete: List<String> = emptyList()
+    val cloudDueTransactionIdsToDelete: List<String> = emptyList(),
+    val cloudNoteIdsToDelete: List<String> = emptyList()
 ) {
     val pushedCount: Int
         get() = familiesToPush.size +
@@ -63,7 +73,8 @@ data class CloudSyncDiff(
             activitiesToPush.size +
             eventsToPush.size +
             dueAccountsToPush.size +
-            dueTransactionsToPush.size
+            dueTransactionsToPush.size +
+            notesToPush.size
 
     val pulledCount: Int
         get() = familiesToPull.size +
@@ -71,13 +82,15 @@ data class CloudSyncDiff(
             activitiesToPull.size +
             eventsToPull.size +
             dueAccountsToPull.size +
-            dueTransactionsToPull.size
+            dueTransactionsToPull.size +
+            notesToPull.size
 
     val hasCloudDeletes: Boolean
         get() = cloudFamilyIdsToDelete.isNotEmpty() ||
             cloudCategoryIdsToDelete.isNotEmpty() ||
             cloudDueAccountIdsToDelete.isNotEmpty() ||
-            cloudDueTransactionIdsToDelete.isNotEmpty()
+            cloudDueTransactionIdsToDelete.isNotEmpty() ||
+            cloudNoteIdsToDelete.isNotEmpty()
 
     val hasLocalRemaps: Boolean
         get() = localFamilyIdRemaps.isNotEmpty() ||
@@ -85,13 +98,17 @@ data class CloudSyncDiff(
             localActivityIdRemaps.isNotEmpty() ||
             localEventIdRemaps.isNotEmpty() ||
             localDueAccountIdRemaps.isNotEmpty() ||
-            localDueTransactionIdRemaps.isNotEmpty()
+            localDueTransactionIdRemaps.isNotEmpty() ||
+            localNoteIdRemaps.isNotEmpty()
 
     val hasDuesPullOrRemap: Boolean
         get() = dueAccountsToPull.isNotEmpty() ||
             dueTransactionsToPull.isNotEmpty() ||
             localDueAccountIdRemaps.isNotEmpty() ||
             localDueTransactionIdRemaps.isNotEmpty()
+
+    val hasNotesPullOrRemap: Boolean
+        get() = notesToPull.isNotEmpty() || localNoteIdRemaps.isNotEmpty()
 
     val hasLedgerPullOrRemap: Boolean
         get() = familiesToPull.isNotEmpty() ||
@@ -111,10 +128,12 @@ data class CloudBackupPlan(
     val events: List<EventEntry>,
     val dueAccounts: List<DueAccount> = emptyList(),
     val dueTransactions: List<DueTransaction> = emptyList(),
+    val notes: List<NoteItem> = emptyList(),
     val duplicateCloudFamilyIdsToDelete: List<String>,
     val duplicateCloudCategoryIdsToDelete: List<String>,
     val duplicateCloudDueAccountIdsToDelete: List<String> = emptyList(),
-    val duplicateCloudDueTransactionIdsToDelete: List<String> = emptyList()
+    val duplicateCloudDueTransactionIdsToDelete: List<String> = emptyList(),
+    val duplicateCloudNoteIdsToDelete: List<String> = emptyList()
 )
 
 object CloudSyncMappers {
@@ -328,6 +347,38 @@ object CloudSyncMappers {
         )
     }
 
+    fun noteToCreateMap(note: NoteItem, uid: String): Map<String, Any> {
+        val mutable = noteToMutableMap(note)
+        mutable["userId"] = uid
+        mutable["createdAt"] = FieldValue.serverTimestamp()
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    fun noteToUpdateMap(note: NoteItem): Map<String, Any> {
+        val mutable = noteToMutableMap(note)
+        mutable["updatedAt"] = FieldValue.serverTimestamp()
+        return mutable
+    }
+
+    private fun noteToMutableMap(note: NoteItem): MutableMap<String, Any> {
+        val serializedChecklist = NotesStorage.checklistToJsonString(note.checklist).let { json ->
+            if (json.length <= 40_000) json else "[]"
+        }
+        return mutableMapOf(
+            "title" to note.title.trim().take(200),
+            "content" to note.content.trimEnd().take(40_000),
+            "checklistJson" to serializedChecklist,
+            "isChecklistMode" to note.isChecklistMode,
+            "isPinned" to note.isPinned,
+            "isArchived" to note.isArchived,
+            "colorTone" to note.colorTone.wireValue,
+            "category" to note.category.wireValue,
+            "createdAtMillis" to note.createdAtMillis.coerceAtLeast(0L),
+            "updatedAtMillis" to note.updatedAtMillis.coerceAtLeast(0L)
+        )
+    }
+
     fun DocumentSnapshot.toFamilyProfileOrNull(): FamilyProfile? {
         val name = getString("name")?.trim().orEmpty()
         if (name.isEmpty()) return null
@@ -461,6 +512,32 @@ object CloudSyncMappers {
         )
     }
 
+    fun DocumentSnapshot.toNoteItemOrNull(): NoteItem? {
+        val title = getString("title").orEmpty()
+        val content = getString("content").orEmpty()
+        val checklistJson = getString("checklistJson").orEmpty()
+        val checklist = NotesStorage.checklistFromJsonString(checklistJson)
+        if (title.isBlank() && content.isBlank() && checklist.isEmpty()) return null
+        val createdTs = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val updatedTs = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        val createdMs = getLong("createdAtMillis") ?: createdTs?.toDate()?.time ?: System.currentTimeMillis()
+        val updatedMs = getLong("updatedAtMillis") ?: updatedTs?.toDate()?.time ?: createdMs
+        return NoteItem(
+            id = id,
+            userId = getString("userId").orEmpty(),
+            title = title,
+            content = content,
+            checklist = checklist,
+            isChecklistMode = getBoolean("isChecklistMode") ?: checklist.isNotEmpty(),
+            isPinned = getBoolean("isPinned") ?: false,
+            isArchived = getBoolean("isArchived") ?: false,
+            colorTone = NoteColorTone.fromWire(getString("colorTone")),
+            category = NoteCategory.fromWire(getString("category")),
+            createdAtMillis = createdMs,
+            updatedAtMillis = updatedMs
+        )
+    }
+
     fun activitySemanticSignature(act: ActivityRecord): String {
         return ActivityIdentityMatcher.saveTimestampSignature(act)
             ?: ActivityIdentityMatcher.contentSignature(act)
@@ -483,7 +560,8 @@ object CloudSyncMappers {
         localEvents: List<EventEntry>,
         cloud: CloudBundle,
         localDueAccounts: List<DueAccount> = emptyList(),
-        localDueTransactions: List<DueTransaction> = emptyList()
+        localDueTransactions: List<DueTransaction> = emptyList(),
+        localNotes: List<NoteItem> = emptyList()
     ): CloudSyncDiff {
         val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
         val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
@@ -686,6 +764,17 @@ object CloudSyncMappers {
         localDueTxIdRemaps.putAll(localDueTxDedup.duplicateIdToKeeperId)
         localDueTxIdRemaps.putAll(dueTxResult.localIdRemaps)
 
+        // --- Notes ---
+        val notesResult = diffOneToOneBySignature(
+            localItems = localNotes,
+            cloudItems = cloud.notes,
+            idOf = { toFirestoreDocId(it.id) },
+            rawIdOf = { it.id },
+            updatedAtOf = { it.updatedAtMillis },
+            signatureOf = { NotesStorage.noteSemanticSignature(it) },
+            withCanonicalId = { item, targetId -> item.copy(id = targetId) }
+        )
+
         return CloudSyncDiff(
             familiesToPush = famResult.toPush + extraFamiliesToPush,
             categoriesToPush = catResult.toPush,
@@ -699,12 +788,15 @@ object CloudSyncMappers {
             dueTransactionsToPush = dueTxResult.toPush,
             dueAccountsToPull = dueAccResult.toPull,
             dueTransactionsToPull = dueTxResult.toPull,
+            notesToPush = notesResult.toPush,
+            notesToPull = notesResult.toPull,
             localFamilyIdRemaps = localFamilyIdRemaps,
             localCategoryIdRemaps = localCategoryIdRemaps,
             localActivityIdRemaps = actResult.localIdRemaps,
             localEventIdRemaps = evtResult.localIdRemaps,
             localDueAccountIdRemaps = localDueAccountIdRemaps,
             localDueTransactionIdRemaps = localDueTxIdRemaps,
+            localNoteIdRemaps = notesResult.localIdRemaps,
             cloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
             cloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
             cloudDueAccountIdsToDelete = cloudDueAccDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
@@ -719,7 +811,8 @@ object CloudSyncMappers {
         localEvents: List<EventEntry>,
         existingCloud: CloudBundle,
         localDueAccounts: List<DueAccount> = emptyList(),
-        localDueTransactions: List<DueTransaction> = emptyList()
+        localDueTransactions: List<DueTransaction> = emptyList(),
+        localNotes: List<NoteItem> = emptyList()
     ): CloudBackupPlan {
         val localFamDocIds = localFamilies.map { toFirestoreDocId(it.id) }.toSet()
         val localCatDocIds = localCategories.map { toFirestoreDocId(it.id) }.toSet()
@@ -878,6 +971,23 @@ object CloudSyncMappers {
             }
         }
 
+        val cloudNoteById = existingCloud.notes.associateBy { toFirestoreDocId(it.id) }
+        val unmatchedCloudNotesBySig = linkedMapOf<String, ArrayDeque<NoteItem>>()
+        existingCloud.notes.forEach { cNote ->
+            if (localNotes.none { toFirestoreDocId(it.id) == toFirestoreDocId(cNote.id) }) {
+                unmatchedCloudNotesBySig.getOrPut(NotesStorage.noteSemanticSignature(cNote)) { ArrayDeque() }.addLast(cNote)
+            }
+        }
+        val mappedNotes = localNotes.map { note ->
+            val docId = toFirestoreDocId(note.id)
+            if (docId in cloudNoteById) {
+                note
+            } else {
+                val matched = unmatchedCloudNotesBySig[NotesStorage.noteSemanticSignature(note)]?.removeFirstOrNull()
+                if (matched != null) note.copy(id = toFirestoreDocId(matched.id)) else note
+            }
+        }
+
         return CloudBackupPlan(
             families = mappedFamilies,
             categories = mappedCategories,
@@ -885,6 +995,7 @@ object CloudSyncMappers {
             events = mappedEvents,
             dueAccounts = mappedDueAccounts,
             dueTransactions = mappedDueTransactions,
+            notes = mappedNotes,
             duplicateCloudFamilyIdsToDelete = cloudFamDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
             duplicateCloudCategoryIdsToDelete = cloudCatDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),
             duplicateCloudDueAccountIdsToDelete = cloudDueAccDedup.duplicateIdsToDelete.map(::toFirestoreDocId).distinct(),

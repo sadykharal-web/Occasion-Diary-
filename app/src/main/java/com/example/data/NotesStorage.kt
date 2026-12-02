@@ -1,0 +1,569 @@
+package com.example.data
+
+import android.content.Context
+import androidx.compose.ui.graphics.Color
+import com.example.ui.theme.AppLanguage
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.UUID
+
+enum class NoteColorTone(
+    val wireValue: String,
+    val lightBgArgb: Long,
+    val lightBorderArgb: Long,
+    val darkBgArgb: Long,
+    val darkBorderArgb: Long,
+    val dotArgb: Long
+) {
+    DEFAULT(
+        wireValue = "DEFAULT",
+        lightBgArgb = 0xFFFFFFFF,
+        lightBorderArgb = 0xFFD8E2F0,
+        darkBgArgb = 0xFF172136,
+        darkBorderArgb = 0xFF324364,
+        dotArgb = 0xFF64748B
+    ),
+    AMBER(
+        wireValue = "AMBER",
+        lightBgArgb = 0xFFFFF8E1,
+        lightBorderArgb = 0xFFFFD54F,
+        darkBgArgb = 0xFF33260E,
+        darkBorderArgb = 0xFF8C6317,
+        dotArgb = 0xFFF59E0B
+    ),
+    MINT(
+        wireValue = "MINT",
+        lightBgArgb = 0xFFE6FAF3,
+        lightBorderArgb = 0xFF6EE7B7,
+        darkBgArgb = 0xFF0E3027,
+        darkBorderArgb = 0xFF1E6B55,
+        dotArgb = 0xFF10B981
+    ),
+    SKY(
+        wireValue = "SKY",
+        lightBgArgb = 0xFFE8F4FF,
+        lightBorderArgb = 0xFF7DD3FC,
+        darkBgArgb = 0xFF112942,
+        darkBorderArgb = 0xFF285B8E,
+        dotArgb = 0xFF0EA5E9
+    ),
+    ROSE(
+        wireValue = "ROSE",
+        lightBgArgb = 0xFFFFECEF,
+        lightBorderArgb = 0xFFFDA4AF,
+        darkBgArgb = 0xFF381622,
+        darkBorderArgb = 0xFF883350,
+        dotArgb = 0xFFF43F5E
+    ),
+    LAVENDER(
+        wireValue = "LAVENDER",
+        lightBgArgb = 0xFFF3EEFF,
+        lightBorderArgb = 0xFFC4B5FD,
+        darkBgArgb = 0xFF261A42,
+        darkBorderArgb = 0xFF5D4299,
+        dotArgb = 0xFF8B5CF6
+    );
+
+    fun cardBg(isDark: Boolean): Color = Color(if (isDark) darkBgArgb else lightBgArgb)
+    fun cardBorder(isDark: Boolean): Color = Color(if (isDark) darkBorderArgb else lightBorderArgb)
+    fun swatchColor(): Color = Color(dotArgb)
+
+    fun localizedName(language: AppLanguage): String = when (this) {
+        DEFAULT -> language.pick("Classic", "سادہ", "सामान्य")
+        AMBER -> language.pick("Amber", "زرد", "अंबर")
+        MINT -> language.pick("Mint", "سبز", "मिंट")
+        SKY -> language.pick("Sky", "آسمانی", "आसमानी")
+        ROSE -> language.pick("Rose", "گلابی", "गुलाबी")
+        LAVENDER -> language.pick("Lavender", "جامنی", "लैवेंडर")
+    }
+
+    companion object {
+        fun fromWire(raw: String?): NoteColorTone {
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: DEFAULT
+        }
+    }
+}
+
+enum class NoteCategory(val wireValue: String) {
+    PERSONAL("PERSONAL"),
+    FAMILY("FAMILY"),
+    EVENT("EVENT"),
+    SHOPPING("SHOPPING"),
+    WORK("WORK"),
+    IMPORTANT("IMPORTANT");
+
+    fun localizedLabel(language: AppLanguage): String = when (this) {
+        PERSONAL -> language.pick("Personal", "ذاتی", "निजी")
+        FAMILY -> language.pick("Family", "خاندان", "परिवार")
+        EVENT -> language.pick("Event", "ایونٹ", "इवेंट")
+        SHOPPING -> language.pick("Shopping", "خریداری", "ख़रीदारी")
+        WORK -> language.pick("Work", "کام", "काम")
+        IMPORTANT -> language.pick("Important", "اہم", "ज़रूरी")
+    }
+
+    companion object {
+        fun fromWire(raw: String?): NoteCategory {
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: PERSONAL
+        }
+    }
+}
+
+enum class NoteSortOrder {
+    UPDATED_DESC,
+    CREATED_DESC,
+    TITLE_AZ;
+
+    fun localizedLabel(language: AppLanguage): String = when (this) {
+        UPDATED_DESC -> language.pick("Last Edited", "آخری ترمیم", "आख़िरी बदलाव")
+        CREATED_DESC -> language.pick("Newest Created", "نیا نوٹ", "नया नोट")
+        TITLE_AZ -> language.pick("Title A–Z", "عنوان A–Z", "शीर्षक A–Z")
+    }
+}
+
+data class NoteChecklistItem(
+    val id: String = UUID.randomUUID().toString(),
+    val text: String = "",
+    val isChecked: Boolean = false
+)
+
+data class NoteItem(
+    val id: String = UUID.randomUUID().toString(),
+    val userId: String = "",
+    val title: String = "",
+    val content: String = "",
+    val checklist: List<NoteChecklistItem> = emptyList(),
+    val isChecklistMode: Boolean = false,
+    val isPinned: Boolean = false,
+    val isArchived: Boolean = false,
+    val colorTone: NoteColorTone = NoteColorTone.DEFAULT,
+    val category: NoteCategory = NoteCategory.PERSONAL,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val updatedAtMillis: Long = System.currentTimeMillis()
+) {
+    fun checklistDoneCount(): Int = checklist.count { it.isChecked }
+
+    fun checklistTotalCount(): Int = checklist.size
+
+    fun wordCount(): Int {
+        val combined = buildString {
+            append(title)
+            append(' ')
+            append(content)
+            checklist.forEach {
+                append(' ')
+                append(it.text)
+            }
+        }.trim()
+        if (combined.isEmpty()) return 0
+        return combined.split(Regex("\\s+")).count { it.isNotBlank() }
+    }
+
+    fun charCount(): Int {
+        val checklistLen = checklist.sumOf { it.text.length }
+        return title.length + content.length + checklistLen
+    }
+
+    fun toShareText(language: AppLanguage): String = buildString {
+        val heading = title.trim().ifBlank { language.pick("Untitled Note", "بغیر عنوان نوٹ", "बिना शीर्षक नोट") }
+        appendLine("*$heading*")
+        appendLine("[${category.localizedLabel(language)}]")
+        if (content.isNotBlank()) {
+            appendLine()
+            appendLine(content.trim())
+        }
+        if (checklist.isNotEmpty()) {
+            appendLine()
+            checklist.forEach { item ->
+                val mark = if (item.isChecked) "[x]" else "[ ]"
+                appendLine("$mark ${item.text}")
+            }
+        }
+    }.trim()
+}
+
+data class NotesSnapshot(
+    val notes: List<NoteItem> = emptyList()
+)
+
+data class NotesSummaryStats(
+    val totalActive: Int = 0,
+    val pinnedCount: Int = 0,
+    val checklistNotesCount: Int = 0,
+    val completedTasks: Int = 0,
+    val totalTasks: Int = 0,
+    val archivedCount: Int = 0
+)
+
+object NotesFilterHelper {
+    fun summarize(notes: List<NoteItem>): NotesSummaryStats {
+        val active = notes.filterNot { it.isArchived }
+        val archived = notes.count { it.isArchived }
+        val pinned = active.count { it.isPinned }
+        val checklistNotes = active.filter { it.checklist.isNotEmpty() }
+        val totalTasks = active.sumOf { it.checklist.size }
+        val doneTasks = active.sumOf { it.checklist.count { item -> item.isChecked } }
+        return NotesSummaryStats(
+            totalActive = active.size,
+            pinnedCount = pinned,
+            checklistNotesCount = checklistNotes.size,
+            completedTasks = doneTasks,
+            totalTasks = totalTasks,
+            archivedCount = archived
+        )
+    }
+
+    fun filterAndSort(
+        notes: List<NoteItem>,
+        searchQuery: String,
+        selectedCategory: NoteCategory?,
+        showArchived: Boolean,
+        sortOrder: NoteSortOrder
+    ): List<NoteItem> {
+        val q = searchQuery.trim()
+        val filtered = notes.filter { note ->
+            val matchesArchive = note.isArchived == showArchived
+            val matchesCategory = selectedCategory == null || note.category == selectedCategory
+            val matchesQuery = q.isEmpty() ||
+                note.title.contains(q, ignoreCase = true) ||
+                note.content.contains(q, ignoreCase = true) ||
+                note.checklist.any { it.text.contains(q, ignoreCase = true) }
+            matchesArchive && matchesCategory && matchesQuery
+        }
+
+        val comparator = when (sortOrder) {
+            NoteSortOrder.UPDATED_DESC -> compareByDescending<NoteItem> { it.isPinned }
+                .thenByDescending { it.updatedAtMillis }
+                .thenByDescending { it.createdAtMillis }
+            NoteSortOrder.CREATED_DESC -> compareByDescending<NoteItem> { it.isPinned }
+                .thenByDescending { it.createdAtMillis }
+                .thenByDescending { it.updatedAtMillis }
+            NoteSortOrder.TITLE_AZ -> compareByDescending<NoteItem> { it.isPinned }
+                .thenBy { it.title.ifBlank { it.content }.lowercase() }
+                .thenByDescending { it.updatedAtMillis }
+        }
+        return filtered.sortedWith(comparator)
+    }
+}
+
+object NotesStorage {
+    private const val FILE_NAME = "notes_storage_v1.json"
+    private val lock = Any()
+
+    @Volatile
+    private var initializedFromDisk = false
+
+    private val _snapshotFlow = MutableStateFlow(NotesSnapshot())
+    private val pendingCloudDeleteNoteIds = LinkedHashSet<String>()
+
+    fun observeSnapshot(context: Context): StateFlow<NotesSnapshot> {
+        ensureLoaded(context)
+        return _snapshotFlow.asStateFlow()
+    }
+
+    fun getCurrentSnapshot(context: Context): NotesSnapshot {
+        return ensureLoaded(context)
+    }
+
+    fun updateSnapshot(
+        context: Context,
+        transform: (NotesSnapshot) -> NotesSnapshot
+    ): NotesSnapshot {
+        synchronized(lock) {
+            val current = ensureLoadedLocked(context)
+            val next = transform(current)
+            _snapshotFlow.value = next
+            initializedFromDisk = true
+            writeToDisk(context, next)
+            return next
+        }
+    }
+
+    fun markPendingCloudDeletions(noteIds: Collection<String>) {
+        synchronized(lock) {
+            noteIds.filter { it.isNotBlank() }.forEach { pendingCloudDeleteNoteIds.add(it) }
+        }
+    }
+
+    fun clearPendingCloudDeletions(noteIds: Collection<String>) {
+        synchronized(lock) {
+            noteIds.forEach { pendingCloudDeleteNoteIds.remove(it) }
+        }
+    }
+
+    fun clearAllPendingCloudDeletions() {
+        synchronized(lock) {
+            pendingCloudDeleteNoteIds.clear()
+        }
+    }
+
+    fun getPendingCloudDeleteNoteIds(): Set<String> = synchronized(lock) { pendingCloudDeleteNoteIds.toSet() }
+
+    fun noteSemanticSignature(note: NoteItem): String {
+        val normTitle = note.title.trim().replace(Regex("\\s+"), " ").lowercase()
+        val normContent = note.content.trim().replace(Regex("\\s+"), " ").lowercase()
+        val normChecklist = note.checklist.joinToString("||") { item ->
+            "${if (item.isChecked) "1" else "0"}:${item.text.trim().replace(Regex("\\s+"), " ").lowercase()}"
+        }
+        return listOf(normTitle, normContent, normChecklist, note.category.wireValue).joinToString("|")
+    }
+
+    fun applyCloudSyncDiff(
+        context: Context,
+        notesToPull: List<NoteItem>,
+        localNoteIdRemaps: Map<String, String>,
+        idNormalizer: (String) -> String
+    ) {
+        updateSnapshot(context) { current ->
+            val remapped = current.notes.map { note ->
+                val targetId = localNoteIdRemaps[note.id]
+                    ?: localNoteIdRemaps[idNormalizer(note.id)]
+                    ?: idNormalizer(note.id)
+                if (targetId != note.id) note.copy(id = targetId) else note
+            }
+            val byId = LinkedHashMap<String, NoteItem>()
+            remapped.forEach { note ->
+                val key = idNormalizer(note.id)
+                val existing = byId[key]
+                if (existing == null || note.updatedAtMillis >= existing.updatedAtMillis) {
+                    byId[key] = note.copy(id = key)
+                }
+            }
+            notesToPull.forEach { pulled ->
+                val key = idNormalizer(pulled.id)
+                val existing = byId[key]
+                if (existing == null || pulled.updatedAtMillis >= existing.updatedAtMillis) {
+                    byId[key] = pulled.copy(id = key)
+                }
+            }
+            current.copy(
+                notes = byId.values.sortedByDescending { it.updatedAtMillis }
+            )
+        }
+    }
+
+    fun mergeCloudRecords(
+        context: Context,
+        cloudNotes: List<NoteItem>,
+        idNormalizer: (String) -> String
+    ): Int {
+        var addedOrUpdated = 0
+        updateSnapshot(context) { current ->
+            val byId = LinkedHashMap<String, NoteItem>()
+            val sigToId = LinkedHashMap<String, String>()
+            current.notes.forEach { note ->
+                val key = idNormalizer(note.id)
+                byId[key] = note.copy(id = key)
+                sigToId.putIfAbsent(noteSemanticSignature(note), key)
+            }
+            cloudNotes.forEach { cloud ->
+                val cloudKey = idNormalizer(cloud.id)
+                val existingById = byId[cloudKey]
+                val matchedId = if (existingById != null) {
+                    cloudKey
+                } else {
+                    sigToId[noteSemanticSignature(cloud)]
+                }
+                val existing = matchedId?.let { byId[it] }
+                if (existing == null) {
+                    byId[cloudKey] = cloud.copy(id = cloudKey)
+                    sigToId[noteSemanticSignature(cloud)] = cloudKey
+                    addedOrUpdated++
+                } else if (cloud.updatedAtMillis > existing.updatedAtMillis) {
+                    byId[existing.id] = cloud.copy(id = existing.id)
+                    addedOrUpdated++
+                }
+            }
+            current.copy(notes = byId.values.sortedByDescending { it.updatedAtMillis })
+        }
+        return addedOrUpdated
+    }
+
+    fun replaceWithCloudRecords(
+        context: Context,
+        cloudNotes: List<NoteItem>,
+        idNormalizer: (String) -> String
+    ): Int {
+        clearAllPendingCloudDeletions()
+        var restored = 0
+        updateSnapshot(context) {
+            val byId = LinkedHashMap<String, NoteItem>()
+            cloudNotes.forEach { note ->
+                val key = idNormalizer(note.id)
+                val existing = byId[key]
+                if (existing == null || note.updatedAtMillis >= existing.updatedAtMillis) {
+                    byId[key] = note.copy(id = key)
+                }
+            }
+            restored = byId.size
+            NotesSnapshot(notes = byId.values.sortedByDescending { it.updatedAtMillis })
+        }
+        return restored
+    }
+
+    private fun ensureLoaded(context: Context): NotesSnapshot {
+        synchronized(lock) {
+            return ensureLoadedLocked(context)
+        }
+    }
+
+    private fun ensureLoadedLocked(context: Context): NotesSnapshot {
+        if (initializedFromDisk) return _snapshotFlow.value
+        val file = File(context.applicationContext.filesDir, FILE_NAME)
+        val loaded = if (!file.exists()) {
+            NotesSnapshot()
+        } else {
+            val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+            if (raw.isBlank()) NotesSnapshot() else fromJsonString(raw)
+        }
+        _snapshotFlow.value = loaded
+        initializedFromDisk = true
+        return loaded
+    }
+
+    private fun writeToDisk(context: Context, snapshot: NotesSnapshot) {
+        val dir = context.applicationContext.filesDir
+        val target = File(dir, FILE_NAME)
+        val tmp = File(dir, "$FILE_NAME.tmp")
+        val json = toJsonString(snapshot)
+        runCatching {
+            tmp.writeText(json, Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                target.writeText(json, Charsets.UTF_8)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun checklistToJsonString(checklist: List<NoteChecklistItem>): String {
+        return JSONArray().apply {
+            checklist.forEach { item ->
+                put(
+                    JSONObject().apply {
+                        put("id", item.id)
+                        put("text", item.text)
+                        put("isChecked", item.isChecked)
+                    }
+                )
+            }
+        }.toString()
+    }
+
+    fun checklistFromJsonString(raw: String): List<NoteChecklistItem> {
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val itemObj = arr.optJSONObject(i) ?: continue
+                    val text = itemObj.optString("text")
+                    if (text.isNotBlank()) {
+                        add(
+                            NoteChecklistItem(
+                                id = itemObj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                text = text,
+                                isChecked = itemObj.optBoolean("isChecked", false)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun noteToJson(note: NoteItem): JSONObject = JSONObject().apply {
+        put("id", note.id)
+        if (note.userId.isNotBlank()) put("userId", note.userId)
+        put("title", note.title)
+        put("content", note.content)
+        put("isChecklistMode", note.isChecklistMode)
+        put("isPinned", note.isPinned)
+        put("isArchived", note.isArchived)
+        put("colorTone", note.colorTone.wireValue)
+        put("category", note.category.wireValue)
+        put("createdAtMillis", note.createdAtMillis)
+        put("updatedAtMillis", note.updatedAtMillis)
+        put(
+            "checklist",
+            JSONArray().apply {
+                note.checklist.forEach { item ->
+                    put(
+                        JSONObject().apply {
+                            put("id", item.id)
+                            put("text", item.text)
+                            put("isChecked", item.isChecked)
+                        }
+                    )
+                }
+            }
+        )
+    }
+
+    fun jsonToNote(obj: JSONObject): NoteItem {
+        val now = System.currentTimeMillis()
+        val created = obj.optLong("createdAtMillis", now)
+        val checklistArr = obj.optJSONArray("checklist")
+        val checklist = buildList {
+            if (checklistArr != null) {
+                for (i in 0 until checklistArr.length()) {
+                    val itemObj = checklistArr.optJSONObject(i) ?: continue
+                    add(
+                        NoteChecklistItem(
+                            id = itemObj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            text = itemObj.optString("text"),
+                            isChecked = itemObj.optBoolean("isChecked", false)
+                        )
+                    )
+                }
+            }
+        }
+        return NoteItem(
+            id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+            userId = obj.optString("userId"),
+            title = obj.optString("title"),
+            content = obj.optString("content"),
+            checklist = checklist,
+            isChecklistMode = obj.optBoolean("isChecklistMode", checklist.isNotEmpty()),
+            isPinned = obj.optBoolean("isPinned", false),
+            isArchived = obj.optBoolean("isArchived", false),
+            colorTone = NoteColorTone.fromWire(obj.optString("colorTone")),
+            category = NoteCategory.fromWire(obj.optString("category")),
+            createdAtMillis = created,
+            updatedAtMillis = obj.optLong("updatedAtMillis", created)
+        )
+    }
+
+    fun toJsonString(snapshot: NotesSnapshot): String {
+        return JSONObject().apply {
+            put("version", 1)
+            put(
+                "notes",
+                JSONArray().apply {
+                    snapshot.notes.forEach { put(noteToJson(it)) }
+                }
+            )
+        }.toString()
+    }
+
+    fun fromJsonString(raw: String): NotesSnapshot {
+        return runCatching {
+            val root = JSONObject(raw)
+            val arr = root.optJSONArray("notes")
+            val notes = buildList {
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val note = jsonToNote(obj)
+                        if (note.title.isNotBlank() || note.content.isNotBlank() || note.checklist.isNotEmpty()) {
+                            add(note)
+                        }
+                    }
+                }
+            }
+            NotesSnapshot(notes = notes)
+        }.getOrDefault(NotesSnapshot())
+    }
+}

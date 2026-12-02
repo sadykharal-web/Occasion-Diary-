@@ -52,6 +52,7 @@ test("Unauthenticated user: cannot read or write any user collection", async () 
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/events`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/dueAccounts`).get());
   await assertFails(unauthDb.collection(`users/${ALICE_UID}/dueTransactions`).get());
+  await assertFails(unauthDb.collection(`users/${ALICE_UID}/notes`).get());
 
   await assertFails(
     unauthDb.collection(`users/${ALICE_UID}/families`).doc("fam_1").set({
@@ -438,4 +439,94 @@ test("Dues Khata (dueAccounts & dueTransactions): owner CRUD, cross-user isolati
   // Owner delete succeeds
   await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueTransactions`).doc("due_tx_1").delete());
   await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/dueAccounts`).doc("due_acc_1").delete());
+});
+
+test("Notes: owner CRUD, cross-user isolation, and strict validation", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const created = pastDate(10000);
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").set({
+      userId: ALICE_UID,
+      title: "Wedding Shopping",
+      content: "Sweets & gifts list",
+      checklistJson: "[{\"id\":\"c1\",\"text\":\"Buy sweets\",\"isChecked\":false}]",
+      isChecklistMode: true,
+      isPinned: true,
+      isArchived: false,
+      colorTone: "AMBER",
+      category: "SHOPPING",
+      createdAtMillis: 1700000000000,
+      updatedAtMillis: 1700000000000,
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").update({
+      title: "Wedding Shopping Done",
+      isArchived: true,
+      colorTone: "MINT",
+      updatedAtMillis: 1700000005000,
+      updatedAt: pastDate(),
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/notes`).get());
+
+  // Cross-user isolation
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/notes`).get());
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").get());
+  await assertFails(
+    bobDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").update({
+      title: "Tampered",
+      updatedAt: pastDate(),
+    })
+  );
+  await assertFails(bobDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").delete());
+
+  // Validation rejections: ghost id, invalid enum, future timestamp, immutable createdAt
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_bad_id").set({
+      id: "note_bad_id",
+      userId: ALICE_UID,
+      title: "Bad",
+      content: "",
+      checklistJson: "[]",
+      isChecklistMode: false,
+      isPinned: false,
+      isArchived: false,
+      colorTone: "DEFAULT",
+      category: "PERSONAL",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_bad_tone").set({
+      userId: ALICE_UID,
+      title: "Bad Tone",
+      content: "",
+      checklistJson: "[]",
+      isChecklistMode: false,
+      isPinned: false,
+      isArchived: false,
+      colorTone: "NEON",
+      category: "PERSONAL",
+      createdAt: created,
+      updatedAt: created,
+    })
+  );
+
+  await assertFails(
+    aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").update({
+      createdAt: pastDate(100),
+      updatedAt: pastDate(),
+    })
+  );
+
+  await assertSucceeds(aliceDb.collection(`users/${ALICE_UID}/notes`).doc("note_1").delete());
 });

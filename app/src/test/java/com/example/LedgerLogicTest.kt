@@ -907,7 +907,17 @@ class LedgerLogicTest {
     }
 
     @Test
-    fun `sortFamiliesDirectory and sortEventDirectoryGroups sort by FN Name and Event cleanly`() {
+    fun `sortFamiliesDirectory and sortEventDirectoryGroups sort by Name and Events cleanly`() {
+        assertEquals(
+            listOf(
+                com.example.ui.screens.FamiliesSortOrder.NAME,
+                com.example.ui.screens.FamiliesSortOrder.EVENT
+            ),
+            com.example.ui.screens.FamiliesSortOrder.entries
+        )
+        assertEquals("By Name", com.example.ui.screens.FamiliesSortOrder.NAME.label)
+        assertEquals("By Events", com.example.ui.screens.FamiliesSortOrder.EVENT.label)
+
         val fam1 = FamilyProfile(id = "f1", familyId = "10", name = "Zafar")
         val fam2 = FamilyProfile(id = "f2", familyId = "2", name = "Bilal")
         val fam3 = FamilyProfile(id = "f3", familyId = "5", name = "Asif")
@@ -919,10 +929,6 @@ class LedgerLogicTest {
             "f3" to emptyList()
         )
 
-        assertEquals(
-            listOf("f2", "f3", "f1"),
-            com.example.ui.screens.sortFamiliesDirectory(families, actByFam, com.example.ui.screens.FamiliesSortOrder.FN).map { it.id }
-        )
         assertEquals(
             listOf("f3", "f2", "f1"),
             com.example.ui.screens.sortFamiliesDirectory(families, actByFam, com.example.ui.screens.FamiliesSortOrder.NAME).map { it.id }
@@ -950,10 +956,6 @@ class LedgerLogicTest {
         )
         val groups = listOf(grp1, grp2)
 
-        assertEquals(
-            listOf("g2", "g1"),
-            com.example.ui.screens.sortEventDirectoryGroups(groups, com.example.ui.screens.FamiliesSortOrder.FN).map { it.key }
-        )
         assertEquals(
             listOf("g1", "g2"),
             com.example.ui.screens.sortEventDirectoryGroups(groups, com.example.ui.screens.FamiliesSortOrder.NAME).map { it.key }
@@ -1926,6 +1928,142 @@ class LedgerLogicTest {
         assertEquals("3 kg Mango", formatKgGiftItem("آم", 3, AppLanguage.ENGLISH))
         assertEquals("تین کلوگرام آم", formatKgGiftItem("آم", 3, AppLanguage.URDU))
         assertEquals("3 किलो आम", formatKgGiftItem("آم", 3, AppLanguage.HINDI))
+    }
+
+    @Test
+    fun `NoteItem checklistDoneCount wordCount and charCount compute accurately`() {
+        val sample = com.example.data.NoteItem(
+            id = "note_1",
+            title = "Wedding Shopping",
+            content = "Confirm tailor pickup",
+            checklist = listOf(
+                com.example.data.NoteChecklistItem(id = "c1", text = "Sherwani", isChecked = true),
+                com.example.data.NoteChecklistItem(id = "c2", text = "Sweets", isChecked = false)
+            ),
+            isChecklistMode = true,
+            isPinned = true,
+            isArchived = false,
+            colorTone = com.example.data.NoteColorTone.AMBER,
+            category = com.example.data.NoteCategory.EVENT,
+            createdAtMillis = 1000L,
+            updatedAtMillis = 2000L
+        )
+
+        assertEquals(1, sample.checklistDoneCount())
+        assertEquals(2, sample.checklistTotalCount())
+        assertTrue(sample.wordCount() >= 6)
+        assertTrue(sample.charCount() >= 40)
+        assertTrue(sample.toShareText(AppLanguage.ENGLISH).contains("[x] Sherwani"))
+    }
+
+    @Test
+    fun `NotesFilterHelper filters archive category search and sorts pinned notes first`() {
+        val n1 = com.example.data.NoteItem(
+            id = "n1",
+            title = "Older Pinned",
+            isPinned = true,
+            isArchived = false,
+            category = com.example.data.NoteCategory.FAMILY,
+            updatedAtMillis = 1000L
+        )
+        val n2 = com.example.data.NoteItem(
+            id = "n2",
+            title = "Newer Regular",
+            checklist = listOf(com.example.data.NoteChecklistItem(text = "Buy milk", isChecked = false)),
+            isPinned = false,
+            isArchived = false,
+            category = com.example.data.NoteCategory.SHOPPING,
+            updatedAtMillis = 5000L
+        )
+        val n3 = com.example.data.NoteItem(
+            id = "n3",
+            title = "Archived Secret",
+            isPinned = false,
+            isArchived = true,
+            category = com.example.data.NoteCategory.PERSONAL,
+            updatedAtMillis = 9000L
+        )
+        val all = listOf(n2, n1, n3)
+
+        val active = com.example.data.NotesFilterHelper.filterAndSort(
+            notes = all,
+            searchQuery = "",
+            selectedCategory = null,
+            showArchived = false,
+            sortOrder = com.example.data.NoteSortOrder.UPDATED_DESC
+        )
+        assertEquals(listOf("n1", "n2"), active.map { it.id })
+
+        val shoppingMatch = com.example.data.NotesFilterHelper.filterAndSort(
+            notes = all,
+            searchQuery = "milk",
+            selectedCategory = com.example.data.NoteCategory.SHOPPING,
+            showArchived = false,
+            sortOrder = com.example.data.NoteSortOrder.TITLE_AZ
+        )
+        assertEquals(listOf("n2"), shoppingMatch.map { it.id })
+
+        val archived = com.example.data.NotesFilterHelper.filterAndSort(
+            notes = all,
+            searchQuery = "",
+            selectedCategory = null,
+            showArchived = true,
+            sortOrder = com.example.data.NoteSortOrder.UPDATED_DESC
+        )
+        assertEquals(listOf("n3"), archived.map { it.id })
+
+        val stats = com.example.data.NotesFilterHelper.summarize(all)
+        assertEquals(2, stats.totalActive)
+        assertEquals(1, stats.pinnedCount)
+        assertEquals(1, stats.archivedCount)
+        assertEquals(1, stats.totalTasks)
+        assertEquals(0, stats.completedTasks)
+
+        assertEquals("Notes", EnglishStrings.navNotes)
+        assertEquals("نوٹس", UrduStrings.navNotes)
+        assertEquals("नोट्स", HindiStrings.navNotes)
+        assertEquals("نوٹ", com.example.data.TrashedItemType.NOTE.localizedLabel(AppLanguage.URDU))
+    }
+
+    @Test
+    fun `CloudSyncMappers computes Notes bidirectional diff cleanly`() {
+        val sampleNote = com.example.data.NoteItem(
+            id = "note_1",
+            title = "Nikah Prep",
+            content = "Book hall & catering",
+            checklist = listOf(
+                com.example.data.NoteChecklistItem(id = "c1", text = "Sound system", isChecked = true),
+                com.example.data.NoteChecklistItem(id = "c2", text = "Chairs", isChecked = false)
+            ),
+            isChecklistMode = true,
+            isPinned = true,
+            isArchived = false,
+            colorTone = com.example.data.NoteColorTone.MINT,
+            category = com.example.data.NoteCategory.EVENT,
+            createdAtMillis = 1000L,
+            updatedAtMillis = 5000L
+        )
+
+        val localNewer = sampleNote.copy(id = "n_push", title = "Local Updated", updatedAtMillis = 9000L)
+        val localOlder = sampleNote.copy(id = "n_pull", title = "Local Old", updatedAtMillis = 2000L)
+        val localOnly = sampleNote.copy(id = "n_local", title = "Only Local", updatedAtMillis = 4000L)
+
+        val cloudOlder = localNewer.copy(title = "Cloud Old", updatedAtMillis = 3000L)
+        val cloudNewer = localOlder.copy(title = "Cloud Updated", updatedAtMillis = 8000L)
+        val cloudOnly = sampleNote.copy(id = "n_cloud", title = "Only Cloud", updatedAtMillis = 7000L)
+
+        val diff = com.example.cloud.CloudSyncMappers.computeBidirectionalSyncDiff(
+            localFamilies = emptyList(),
+            localCategories = emptyList(),
+            localActivities = emptyList(),
+            localEvents = emptyList(),
+            cloud = com.example.cloud.CloudBundle(notes = listOf(cloudOlder, cloudNewer, cloudOnly)),
+            localNotes = listOf(localNewer, localOlder, localOnly)
+        )
+
+        assertEquals(setOf("n_push", "n_local"), diff.notesToPush.map { it.id }.toSet())
+        assertEquals(setOf("n_pull", "n_cloud"), diff.notesToPull.map { it.id }.toSet())
+        assertTrue(diff.hasNotesPullOrRemap)
     }
 }
 

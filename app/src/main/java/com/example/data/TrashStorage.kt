@@ -15,7 +15,8 @@ enum class TrashedItemType(val wireValue: String, val displayLabel: String) {
     FAMILY("FAMILY", "Family"),
     EVENT_GROUP("EVENT_GROUP", "Event"),
     DUE_ACCOUNT("DUE_ACCOUNT", "Dues Khata"),
-    DUE_TRANSACTION("DUE_TRANSACTION", "Dues Entry");
+    DUE_TRANSACTION("DUE_TRANSACTION", "Dues Entry"),
+    NOTE("NOTE", "Note");
 
     fun localizedLabel(language: AppLanguage): String = when (this) {
         ACTIVITY -> language.pick("Entry", "اینٹری", "एंट्री")
@@ -23,6 +24,7 @@ enum class TrashedItemType(val wireValue: String, val displayLabel: String) {
         EVENT_GROUP -> language.pick("Event", "ایونٹ", "इवेंट")
         DUE_ACCOUNT -> language.pick("Dues Khata", "ڈیوز کھاتہ", "बकाया खाता")
         DUE_TRANSACTION -> language.pick("Dues Entry", "ڈیوز اینٹری", "बकाया एंट्री")
+        NOTE -> language.pick("Note", "نوٹ", "नोट")
     }
 
     companion object {
@@ -43,7 +45,8 @@ data class TrashedItem(
     val families: List<FamilyProfile> = emptyList(),
     val events: List<EventEntry> = emptyList(),
     val dueAccounts: List<DueAccount> = emptyList(),
-    val dueTransactions: List<DueTransaction> = emptyList()
+    val dueTransactions: List<DueTransaction> = emptyList(),
+    val notes: List<NoteItem> = emptyList()
 ) {
     fun remainingDays(nowMillis: Long = System.currentTimeMillis()): Int {
         val diff = (expiresAtMillis - nowMillis).coerceAtLeast(0L)
@@ -178,6 +181,7 @@ object TrashStorage {
             put("events", JSONArray().apply { item.events.forEach { put(eventToJson(it)) } })
             put("dueAccounts", JSONArray().apply { item.dueAccounts.forEach { put(dueAccountToJson(it)) } })
             put("dueTransactions", JSONArray().apply { item.dueTransactions.forEach { put(dueTransactionToJson(it)) } })
+            put("notes", JSONArray().apply { item.notes.forEach { put(NotesStorage.noteToJson(it)) } })
         }
     }
 
@@ -197,6 +201,9 @@ object TrashStorage {
         val dueTxs = obj.optJSONArray("dueTransactions")?.let { arr ->
             (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(::jsonToDueTransaction) }
         } ?: emptyList()
+        val trashedNotes = obj.optJSONArray("notes")?.let { arr ->
+            (0 until arr.length()).mapNotNull { idx -> arr.optJSONObject(idx)?.let(NotesStorage::jsonToNote) }
+        } ?: emptyList()
 
         return TrashedItem(
             trashId = obj.optString("trashId").ifBlank { UUID.randomUUID().toString() },
@@ -209,7 +216,8 @@ object TrashStorage {
             families = fams,
             events = evts,
             dueAccounts = dueAccs,
-            dueTransactions = dueTxs
+            dueTransactions = dueTxs,
+            notes = trashedNotes
         )
     }
 

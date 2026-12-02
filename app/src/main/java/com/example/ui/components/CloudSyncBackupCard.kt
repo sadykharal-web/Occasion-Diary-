@@ -141,11 +141,11 @@ fun CloudSyncBackupCard(
             text = {
                 Text(
                     text = lang.pick(
-                        "This will permanently delete all families, entries, events, event types, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
+                        "This will permanently delete all families, entries, events, event types, Notes, and Dues Khata records stored in your Google Cloud Sync storage.\n\n" +
                             "Your offline data saved on this device will remain safe, and Auto-Sync will be turned off.",
-                        "اس سے آپ کے گوگل کلاؤڈ میں محفوظ تمام فیملیز، اینٹریاں، ایونٹس، اقسام اور ڈیوز کھاتہ ریکارڈز ہمیشہ کے لیے حذف ہو جائیں گے۔\n\n" +
+                        "اس سے آپ کے گوگل کلاؤڈ میں محفوظ تمام فیملیز، اینٹریاں، ایونٹس، اقسام، نوٹس اور ڈیوز کھاتہ ریکارڈز ہمیشہ کے لیے حذف ہو جائیں گے۔\n\n" +
                             "آپ کے موبائل میں محفوظ آف لائن ڈیٹا بالکل محفوظ رہے گا اور آٹو سنک بند ہو جائے گا۔",
-                        "इससे आपके Google क्लाउड में सहेजे गए सभी परिवार, एंट्रियाँ, इवेंट्स, श्रेणियाँ और बकाया खाता रिकॉर्ड हमेशा के लिए हट जाएँगे।\n\n" +
+                        "इससे आपके Google क्लाउड में सहेजे गए सभी परिवार, एंट्रियाँ, इवेंट्स, श्रेणियाँ, नोट्स और बकाया खाता रिकॉर्ड हमेशा के लिए हट जाएँगे।\n\n" +
                             "आपके मोबाइल पर सेव ऑफ़लाइन डेटा पूरी तरह सुरक्षित रहेगा और ऑटो-सिंक बंद हो जाएगा।"
                     )
                 )
@@ -255,9 +255,9 @@ fun CloudSyncBackupCard(
                         "$accountLabel$syncInfo"
                     } else {
                         lang.pick(
-                            "Sign in with Google to back up & auto-sync Events, Families, and Dues Khata together.",
-                            "ایونٹس، فیملیز اور ڈیوز کھاتہ بیک اپ اور آٹو سنک کرنے کے لیے گوگل سے سائن ان کریں",
-                            "इवेंट्स, परिवार और बकाया खाता का बैकअप व ऑटो-सिंक करने के लिए Google से साइन इन करें।"
+                            "Sign in with Google to back up & auto-sync Events, Families, Notes, and Dues Khata together.",
+                            "ایونٹس، فیملیز، نوٹس اور ڈیوز کھاتہ بیک اپ اور آٹو سنک کرنے کے لیے گوگل سے سائن ان کریں",
+                            "इवेंट्स, परिवार, नोट्स और बकाया खाता का बैकअप व ऑटो-सिंक करने के लिए Google से साइन इन करें।"
                         )
                     }
                     Text(
@@ -333,9 +333,9 @@ fun CloudSyncBackupCard(
                         Text(
                             text = if (status.autoSyncEnabled) {
                                 lang.pick(
-                                    "Automatically keeps Events, Families & Dues Khata synced",
-                                    "ایونٹس، فیملیز اور ڈیوز کھاتہ خود بخود کلاؤڈ سے سنک رہتے ہیں",
-                                    "इवेंट्स, परिवार और बकाया खाता स्वतः क्लाउड से सिंक रहते हैं"
+                                    "Automatically keeps Events, Families, Notes & Dues Khata synced",
+                                    "ایونٹس، فیملیز، نوٹس اور ڈیوز کھاتہ خود بخود کلاؤڈ سے سنک رہتے ہیں",
+                                    "इवेंट्स, परिवार, नोट्स और बकाया खाता स्वतः क्लाउड से सिंक रहते हैं"
                                 )
                             } else {
                                 lang.pick(

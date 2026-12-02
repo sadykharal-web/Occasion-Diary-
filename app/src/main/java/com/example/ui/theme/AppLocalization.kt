@@ -19,6 +19,7 @@ enum class AppLanguage(val code: String, val displayLabel: String) {
 data class AppStrings(
     val navEvents: String,
     val navFamilies: String,
+    val navNotes: String,
     val navWorld: String,
     val navDues: String,
     val navSettings: String,
@@ -91,6 +92,7 @@ data class AppStrings(
 val EnglishStrings = AppStrings(
     navEvents = "Events",
     navFamilies = "Families",
+    navNotes = "Notes",
     navWorld = "World",
     navDues = "Dues",
     navSettings = "Settings",
@@ -163,6 +165,7 @@ val EnglishStrings = AppStrings(
 val UrduStrings = AppStrings(
     navEvents = "ایونٹس",
     navFamilies = "فیملیز",
+    navNotes = "نوٹس",
     navWorld = "ورلڈ",
     navDues = "ڈیوز",
     navSettings = "سیٹنگز",
@@ -235,6 +238,7 @@ val UrduStrings = AppStrings(
 val HindiStrings = AppStrings(
     navEvents = "इवेंट्स",
     navFamilies = "परिवार",
+    navNotes = "नोट्स",
     navWorld = "वर्ल्ड",
     navDues = "बकाया",
     navSettings = "सेटिंग्स",

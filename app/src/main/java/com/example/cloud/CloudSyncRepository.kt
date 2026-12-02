@@ -8,12 +8,14 @@ import com.example.cloud.CloudSyncMappers.toDueAccountOrNull
 import com.example.cloud.CloudSyncMappers.toDueTransactionOrNull
 import com.example.cloud.CloudSyncMappers.toEventEntryOrNull
 import com.example.cloud.CloudSyncMappers.toFamilyProfileOrNull
+import com.example.cloud.CloudSyncMappers.toNoteItemOrNull
 import com.example.data.ActivityCategory
 import com.example.data.ActivityRecord
 import com.example.data.DueAccount
 import com.example.data.DueTransaction
 import com.example.data.EventEntry
 import com.example.data.FamilyProfile
+import com.example.data.NoteItem
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -67,6 +69,8 @@ class CloudSyncRepository(
             .map { snap -> snap.documents.mapNotNull { it.toDueAccountOrNull() } }
         val dueTransactionsFlow = userDoc(userId).collection("dueTransactions").snapshots()
             .map { snap -> snap.documents.mapNotNull { it.toDueTransactionOrNull() } }
+        val notesFlow = userDoc(userId).collection("notes").snapshots()
+            .map { snap -> snap.documents.mapNotNull { it.toNoteItemOrNull() } }
 
         val ledgerCombined = combine(familiesFlow, categoriesFlow, activitiesFlow, eventsFlow) { fams, cats, acts, evts ->
             CloudBundle(
@@ -80,17 +84,19 @@ class CloudSyncRepository(
                 existingEventIds = evts.map { it.id }.toSet()
             )
         }
-        val duesCombined = combine(dueAccountsFlow, dueTransactionsFlow) { dueAccs, dueTxs ->
-            dueAccs to dueTxs
+        val duesAndNotesCombined = combine(dueAccountsFlow, dueTransactionsFlow, notesFlow) { dueAccs, dueTxs, notes ->
+            Triple(dueAccs, dueTxs, notes)
         }
 
         emitAll(
-            combine(ledgerCombined, duesCombined) { bundle, (dueAccs, dueTxs) ->
+            combine(ledgerCombined, duesAndNotesCombined) { bundle, (dueAccs, dueTxs, notes) ->
                 bundle.copy(
                     dueAccounts = dueAccs,
                     dueTransactions = dueTxs,
+                    notes = notes,
                     existingDueAccountIds = dueAccs.map { it.id }.toSet(),
-                    existingDueTransactionIds = dueTxs.map { it.id }.toSet()
+                    existingDueTransactionIds = dueTxs.map { it.id }.toSet(),
+                    existingNoteIds = notes.map { it.id }.toSet()
                 )
             }
         )
@@ -112,6 +118,8 @@ class CloudSyncRepository(
             val dueAccSnap = userDoc(uid).collection("dueAccounts").get().await()
             activePath = "users/$uid/dueTransactions"
             val dueTxSnap = userDoc(uid).collection("dueTransactions").get().await()
+            activePath = "users/$uid/notes"
+            val notesSnap = userDoc(uid).collection("notes").get().await()
 
             val fams = famSnap.documents.mapNotNull { it.toFamilyProfileOrNull() }
             val cats = catSnap.documents.mapNotNull { it.toActivityCategoryOrNull() }
@@ -119,6 +127,7 @@ class CloudSyncRepository(
             val evts = evtSnap.documents.mapNotNull { it.toEventEntryOrNull() }
             val dueAccs = dueAccSnap.documents.mapNotNull { it.toDueAccountOrNull() }
             val dueTxs = dueTxSnap.documents.mapNotNull { it.toDueTransactionOrNull() }
+            val notes = notesSnap.documents.mapNotNull { it.toNoteItemOrNull() }
 
             Result.success(
                 CloudBundle(
@@ -128,12 +137,14 @@ class CloudSyncRepository(
                     events = evts,
                     dueAccounts = dueAccs,
                     dueTransactions = dueTxs,
+                    notes = notes,
                     existingFamilyIds = famSnap.documents.map { it.id }.toSet(),
                     existingCategoryIds = catSnap.documents.map { it.id }.toSet(),
                     existingActivityIds = actSnap.documents.map { it.id }.toSet(),
                     existingEventIds = evtSnap.documents.map { it.id }.toSet(),
                     existingDueAccountIds = dueAccSnap.documents.map { it.id }.toSet(),
-                    existingDueTransactionIds = dueTxSnap.documents.map { it.id }.toSet()
+                    existingDueTransactionIds = dueTxSnap.documents.map { it.id }.toSet(),
+                    existingNoteIds = notesSnap.documents.map { it.id }.toSet()
                 )
             )
         } catch (e: CancellationException) {
@@ -150,7 +161,8 @@ class CloudSyncRepository(
         activities: List<ActivityRecord>,
         events: List<EventEntry>,
         dueAccounts: List<DueAccount> = emptyList(),
-        dueTransactions: List<DueTransaction> = emptyList()
+        dueTransactions: List<DueTransaction> = emptyList(),
+        notes: List<NoteItem> = emptyList()
     ): Result<Int> {
         val uid = auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
@@ -165,7 +177,8 @@ class CloudSyncRepository(
                 localEvents = events,
                 existingCloud = cloudBundle,
                 localDueAccounts = dueAccounts,
-                localDueTransactions = dueTransactions
+                localDueTransactions = dueTransactions,
+                localNotes = notes
             )
             pushItemsInBatches(
                 uid = uid,
@@ -175,16 +188,19 @@ class CloudSyncRepository(
                 events = backupPlan.events,
                 dueAccounts = backupPlan.dueAccounts,
                 dueTransactions = backupPlan.dueTransactions,
+                notes = backupPlan.notes,
                 existingFamilyIds = cloudBundle.existingFamilyIds,
                 existingCategoryIds = cloudBundle.existingCategoryIds,
                 existingActivityIds = cloudBundle.existingActivityIds,
                 existingEventIds = cloudBundle.existingEventIds,
                 existingDueAccountIds = cloudBundle.existingDueAccountIds,
                 existingDueTransactionIds = cloudBundle.existingDueTransactionIds,
+                existingNoteIds = cloudBundle.existingNoteIds,
                 deleteFamilyIds = backupPlan.duplicateCloudFamilyIdsToDelete,
                 deleteCategoryIds = backupPlan.duplicateCloudCategoryIdsToDelete,
                 deleteDueAccountIds = backupPlan.duplicateCloudDueAccountIdsToDelete,
-                deleteDueTransactionIds = backupPlan.duplicateCloudDueTransactionIdsToDelete
+                deleteDueTransactionIds = backupPlan.duplicateCloudDueTransactionIdsToDelete,
+                deleteNoteIds = backupPlan.duplicateCloudNoteIdsToDelete
             )
             Result.success(
                 backupPlan.families.size +
@@ -192,7 +208,8 @@ class CloudSyncRepository(
                     backupPlan.activities.size +
                     backupPlan.events.size +
                     backupPlan.dueAccounts.size +
-                    backupPlan.dueTransactions.size
+                    backupPlan.dueTransactions.size +
+                    backupPlan.notes.size
             )
         } catch (e: CancellationException) {
             throw e
@@ -206,12 +223,14 @@ class CloudSyncRepository(
         duplicateFamilyIds: List<String>,
         duplicateCategoryIds: List<String>,
         duplicateDueAccountIds: List<String> = emptyList(),
-        duplicateDueTransactionIds: List<String> = emptyList()
+        duplicateDueTransactionIds: List<String> = emptyList(),
+        duplicateNoteIds: List<String> = emptyList()
     ): Result<Int> {
         if (duplicateFamilyIds.isEmpty() &&
             duplicateCategoryIds.isEmpty() &&
             duplicateDueAccountIds.isEmpty() &&
-            duplicateDueTransactionIds.isEmpty()
+            duplicateDueTransactionIds.isEmpty() &&
+            duplicateNoteIds.isEmpty()
         ) {
             return Result.success(0)
         }
@@ -233,13 +252,15 @@ class CloudSyncRepository(
                 deleteFamilyIds = duplicateFamilyIds,
                 deleteCategoryIds = duplicateCategoryIds,
                 deleteDueAccountIds = duplicateDueAccountIds,
-                deleteDueTransactionIds = duplicateDueTransactionIds
+                deleteDueTransactionIds = duplicateDueTransactionIds,
+                deleteNoteIds = duplicateNoteIds
             )
             Result.success(
                 duplicateFamilyIds.size +
                     duplicateCategoryIds.size +
                     duplicateDueAccountIds.size +
-                    duplicateDueTransactionIds.size
+                    duplicateDueTransactionIds.size +
+                    duplicateNoteIds.size
             )
         } catch (e: CancellationException) {
             throw e
@@ -262,7 +283,8 @@ class CloudSyncRepository(
                 "families",
                 "categories",
                 "dueTransactions",
-                "dueAccounts"
+                "dueAccounts",
+                "notes"
             )
             val refsToDelete = mutableListOf<DocumentReference>()
             for (collectionName in collections) {
@@ -303,16 +325,19 @@ class CloudSyncRepository(
                 events = diff.eventsToPush,
                 dueAccounts = diff.dueAccountsToPush,
                 dueTransactions = diff.dueTransactionsToPush,
+                notes = diff.notesToPush,
                 existingFamilyIds = existingCloud.existingFamilyIds,
                 existingCategoryIds = existingCloud.existingCategoryIds,
                 existingActivityIds = existingCloud.existingActivityIds,
                 existingEventIds = existingCloud.existingEventIds,
                 existingDueAccountIds = existingCloud.existingDueAccountIds,
                 existingDueTransactionIds = existingCloud.existingDueTransactionIds,
+                existingNoteIds = existingCloud.existingNoteIds,
                 deleteFamilyIds = diff.cloudFamilyIdsToDelete,
                 deleteCategoryIds = diff.cloudCategoryIdsToDelete,
                 deleteDueAccountIds = diff.cloudDueAccountIdsToDelete,
-                deleteDueTransactionIds = diff.cloudDueTransactionIdsToDelete
+                deleteDueTransactionIds = diff.cloudDueTransactionIdsToDelete,
+                deleteNoteIds = diff.cloudNoteIdsToDelete
             )
             Result.success(diff.pushedCount)
         } catch (e: CancellationException) {
@@ -335,12 +360,15 @@ class CloudSyncRepository(
         existingEventIds: Set<String>,
         dueAccounts: List<DueAccount> = emptyList(),
         dueTransactions: List<DueTransaction> = emptyList(),
+        notes: List<NoteItem> = emptyList(),
         existingDueAccountIds: Set<String> = emptySet(),
         existingDueTransactionIds: Set<String> = emptySet(),
+        existingNoteIds: Set<String> = emptySet(),
         deleteFamilyIds: List<String> = emptyList(),
         deleteCategoryIds: List<String> = emptyList(),
         deleteDueAccountIds: List<String> = emptyList(),
-        deleteDueTransactionIds: List<String> = emptyList()
+        deleteDueTransactionIds: List<String> = emptyList(),
+        deleteNoteIds: List<String> = emptyList()
     ) {
         val ops = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
 
@@ -422,6 +450,19 @@ class CloudSyncRepository(
             }
         }
 
+        notes.forEach { note ->
+            val docId = CloudSyncMappers.toFirestoreDocId(note.id)
+            val docRef = userDoc(uid).collection("notes").document(docId)
+            val isExisting = docId in existingNoteIds
+            ops.add { batch ->
+                if (isExisting) {
+                    batch.update(docRef, CloudSyncMappers.noteToUpdateMap(note))
+                } else {
+                    batch.set(docRef, CloudSyncMappers.noteToCreateMap(note, uid))
+                }
+            }
+        }
+
         val pushedFamDocIds = families.map { CloudSyncMappers.toFirestoreDocId(it.id) }.toSet()
         deleteFamilyIds
             .map { CloudSyncMappers.toFirestoreDocId(it) }
@@ -459,6 +500,16 @@ class CloudSyncRepository(
             .filter { it.isNotBlank() && it !in pushedDueTxIds }
             .forEach { docId ->
                 val docRef = userDoc(uid).collection("dueTransactions").document(docId)
+                ops.add { batch -> batch.delete(docRef) }
+            }
+
+        val pushedNoteIds = notes.map { CloudSyncMappers.toFirestoreDocId(it.id) }.toSet()
+        deleteNoteIds
+            .map { CloudSyncMappers.toFirestoreDocId(it) }
+            .distinct()
+            .filter { it.isNotBlank() && it !in pushedNoteIds }
+            .forEach { docId ->
+                val docRef = userDoc(uid).collection("notes").document(docId)
                 ops.add { batch -> batch.delete(docRef) }
             }
 
@@ -613,6 +664,31 @@ class CloudSyncRepository(
 
     suspend fun deleteDueTransaction(txId: String): Result<Unit> {
         return deleteDoc("dueTransactions", txId)
+    }
+
+    suspend fun upsertNote(note: NoteItem): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/notes"
+        return try {
+            val uid = requireUserId()
+            val docId = CloudSyncMappers.toFirestoreDocId(note.id)
+            val docRef = userDoc(uid).collection("notes").document(docId)
+            docPath = docRef.path
+            if (docRef.get().await().exists()) {
+                docRef.update(CloudSyncMappers.noteToUpdateMap(note)).await()
+            } else {
+                docRef.set(CloudSyncMappers.noteToCreateMap(note, uid)).await()
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath, auth)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteNote(noteId: String): Result<Unit> {
+        return deleteDoc("notes", noteId)
     }
 
     suspend fun deleteDueAccountAndTransactions(

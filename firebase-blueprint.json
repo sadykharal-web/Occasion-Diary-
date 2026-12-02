@@ -127,6 +127,27 @@
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
       },
       "required": ["userId", "accountId", "type", "amount", "note", "dateMillis", "createdAt", "updatedAt"]
+    },
+    "NoteItem": {
+      "title": "NoteItem",
+      "description": "Synchronized personal or event note with optional checklist JSON, color tone, category, pin/archive flags, and sync timestamps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Note title." },
+        "content": { "type": "string", "description": "Note body text." },
+        "checklistJson": { "type": "string", "description": "JSON-serialized array of checklist items." },
+        "isChecklistMode": { "type": "boolean", "description": "Whether checklist view is active." },
+        "isPinned": { "type": "boolean", "description": "Whether the note is pinned to the top." },
+        "isArchived": { "type": "boolean", "description": "Whether the note is archived." },
+        "colorTone": { "type": "string", "enum": ["DEFAULT", "AMBER", "MINT", "SKY", "ROSE", "LAVENDER"], "description": "Card color tone." },
+        "category": { "type": "string", "enum": ["PERSONAL", "FAMILY", "EVENT", "SHOPPING", "WORK", "IMPORTANT"], "description": "Note category tag." },
+        "createdAtMillis": { "type": "integer", "description": "Client creation epoch milliseconds." },
+        "updatedAtMillis": { "type": "integer", "description": "Client update epoch milliseconds for conflict resolution." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when created via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when last updated via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "content", "checklistJson", "isChecklistMode", "isPinned", "isArchived", "colorTone", "category", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -153,6 +174,10 @@
     "/users/{userId}/dueTransactions/{transactionId}": {
       "schema": { "$ref": "#/entities/DueTransaction" },
       "description": "Per-user standalone Dues Khata transactions."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/NoteItem" },
+      "description": "Per-user synchronized rich notes and checklists."
     }
   }
 }

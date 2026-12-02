@@ -200,6 +200,32 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    // Entity 7: NoteItem validation helper
+    function isValidNoteItem(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             data.userId == request.auth.uid &&
+             data.title is string &&
+             data.title.size() <= 200 &&
+             data.content is string &&
+             data.content.size() <= 40000 &&
+             data.checklistJson is string &&
+             data.checklistJson.size() <= 40000 &&
+             data.isChecklistMode is bool &&
+             data.isPinned is bool &&
+             data.isArchived is bool &&
+             data.colorTone is string &&
+             (data.colorTone in ['DEFAULT', 'AMBER', 'MINT', 'SKY', 'ROSE', 'LAVENDER']) &&
+             data.category is string &&
+             (data.category in ['PERSONAL', 'FAMILY', 'EVENT', 'SHOPPING', 'WORK', 'IMPORTANT']) &&
+             isValidOptionalEpochMillis(data, 'createdAtMillis') &&
+             isValidOptionalEpochMillis(data, 'updatedAtMillis') &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
     match /users/{userId}/families/{familyDocId} {
       allow get: if isOwner(userId) && isValidId(familyDocId);
       allow list: if isOwner(userId);
@@ -381,6 +407,40 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isOwner(userId) && isValidId(transactionId);
+    }
+
+    match /users/{userId}/notes/{noteId} {
+      allow get: if isOwner(userId) && isValidId(noteId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       incoming().keys().hasAll([
+                         'userId', 'title', 'content', 'checklistJson',
+                         'isChecklistMode', 'isPinned', 'isArchived',
+                         'colorTone', 'category', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'title', 'content', 'checklistJson',
+                         'isChecklistMode', 'isPinned', 'isArchived',
+                         'colorTone', 'category',
+                         'createdAtMillis', 'updatedAtMillis', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidNoteItem(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+                       isValidId(noteId) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidNoteItem(incoming(), userId) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title', 'content', 'checklistJson',
+                         'isChecklistMode', 'isPinned', 'isArchived',
+                         'colorTone', 'category',
+                         'createdAtMillis', 'updatedAtMillis', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(noteId);
     }
   }
 }

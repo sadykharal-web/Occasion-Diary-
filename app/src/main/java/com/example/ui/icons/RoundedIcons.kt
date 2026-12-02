@@ -2964,3 +2964,480 @@ val Icons.Rounded.Work: ImageVector
         }
         return _work!!
     }
+
+private var _pushPin: ImageVector? = null
+val Icons.Rounded.PushPin: ImageVector
+    get() {
+        if (_pushPin != null) return _pushPin!!
+        _pushPin = materialIcon(name = "PushPin") {
+            materialPath {
+                moveTo(19.0f, 12.87f)
+                curveToRelative(0f, -0.47f, -0.34f, -0.85f, -0.8f, -0.98f)
+                curveTo(16.93f, 11.54f, 16.0f, 10.38f, 16.0f, 9.0f)
+                verticalLineTo(4.0f)
+                lineToRelative(1f, 0f)
+                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineTo(7.0f)
+                curveTo(6.45f, 2f, 6.0f, 2.45f, 6.0f, 3.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                lineToRelative(1f, 0f)
+                verticalLineToRelative(5.0f)
+                curveToRelative(0f, 1.38f, -0.93f, 2.54f, -2.2f, 2.89f)
+                curveTo(5.34f, 12.02f, 5.0f, 12.4f, 5.0f, 12.87f)
+                verticalLineTo(13.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                horizontalLineToRelative(4.98f)
+                lineTo(11.0f, 21.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
+                lineToRelative(-0.02f, -7.0f)
+                horizontalLineTo(18.0f)
+                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
+                verticalLineTo(12.87f)
+                close()
+            }
+        }
+        return _pushPin!!
+    }
+
+private var _checklist: ImageVector? = null
+val Icons.Rounded.Checklist: ImageVector
+    get() {
+        if (_checklist != null) return _checklist!!
+        _checklist = materialIcon(name = "Checklist") {
+            materialPath {
+                moveTo(22.0f, 8.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineToRelative(-7.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, 0.45f, -1.0f, 1f)
+                reflectiveCurveToRelative(0.45f, 1f, 1f, 1f)
+                horizontalLineToRelative(7.0f)
+                curveTo(21.55f, 9.0f, 22.0f, 8.55f, 22.0f, 8.0f)
+                close()
+                moveTo(13.0f, 16.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1f, 1f, 1f)
+                horizontalLineToRelative(7.0f)
+                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineToRelative(-7.0f)
+                curveTo(13.45f, 15.0f, 13.0f, 15.45f, 13.0f, 16.0f)
+                close()
+                moveTo(10.47f, 4.63f)
+                curveToRelative(0.39f, 0.39f, 0.39f, 1.02f, 0f, 1.41f)
+                lineToRelative(-4.23f, 4.25f)
+                curveToRelative(-0.39f, 0.39f, -1.02f, 0.39f, -1.42f, 0f)
+                lineTo(2.7f, 8.16f)
+                curveToRelative(-0.39f, -0.39f, -0.39f, -1.02f, 0f, -1.41f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0f)
+                lineToRelative(1.42f, 1.42f)
+                lineToRelative(3.54f, -3.54f)
+                curveTo(9.45f, 4.25f, 10.09f, 4.25f, 10.47f, 4.63f)
+                close()
+                moveTo(10.48f, 12.64f)
+                curveToRelative(0.39f, 0.39f, 0.39f, 1.02f, 0f, 1.41f)
+                lineToRelative(-4.23f, 4.25f)
+                curveToRelative(-0.39f, 0.39f, -1.02f, 0.39f, -1.42f, 0f)
+                lineTo(2.7f, 16.16f)
+                curveToRelative(-0.39f, -0.39f, -0.39f, -1.02f, 0f, -1.41f)
+                reflectiveCurveToRelative(1.02f, -0.39f, 1.41f, 0f)
+                lineToRelative(1.42f, 1.42f)
+                lineToRelative(3.54f, -3.54f)
+                curveTo(9.45f, 12.25f, 10.09f, 12.25f, 10.48f, 12.64f)
+                lineTo(10.48f, 12.64f)
+                close()
+            }
+        }
+        return _checklist!!
+    }
+
+private var _gridView: ImageVector? = null
+val Icons.Rounded.GridView: ImageVector
+    get() {
+        if (_gridView != null) return _gridView!!
+        _gridView = materialIcon(name = "GridView") {
+            materialPath {
+                moveTo(5.0f, 11.0f)
+                horizontalLineToRelative(4.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineTo(5.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
+                verticalLineToRelative(4.0f)
+                curveTo(3.0f, 10.1f, 3.9f, 11.0f, 5.0f, 11.0f)
+                close()
+            }
+            materialPath {
+                moveTo(5.0f, 21.0f)
+                horizontalLineToRelative(4.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineToRelative(-4.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(4.0f)
+                curveTo(3.0f, 20.1f, 3.9f, 21.0f, 5.0f, 21.0f)
+                close()
+            }
+            materialPath {
+                moveTo(13.0f, 5.0f)
+                verticalLineToRelative(4.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(4.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineTo(5.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineToRelative(-4.0f)
+                curveTo(13.9f, 3.0f, 13.0f, 3.9f, 13.0f, 5.0f)
+                close()
+            }
+            materialPath {
+                moveTo(15.0f, 21.0f)
+                horizontalLineToRelative(4.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineToRelative(-4.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineToRelative(-4.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(4.0f)
+                curveTo(13.0f, 20.1f, 13.9f, 21.0f, 15.0f, 21.0f)
+                close()
+            }
+        }
+        return _gridView!!
+    }
+
+private var _viewAgenda: ImageVector? = null
+val Icons.Rounded.ViewAgenda: ImageVector
+    get() {
+        if (_viewAgenda != null) return _viewAgenda!!
+        _viewAgenda = materialIcon(name = "ViewAgenda") {
+            materialPath {
+                moveTo(19.0f, 13.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(4.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineToRelative(-4.0f)
+                curveTo(21.0f, 13.9f, 20.1f, 13.0f, 19.0f, 13.0f)
+                close()
+            }
+            materialPath {
+                moveTo(19.0f, 3.0f)
+                horizontalLineTo(5.0f)
+                curveTo(3.9f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
+                verticalLineToRelative(4.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                verticalLineTo(5.0f)
+                curveTo(21.0f, 3.9f, 20.1f, 3.0f, 19.0f, 3.0f)
+                close()
+            }
+        }
+        return _viewAgenda!!
+    }
+
+private var _contentCopy: ImageVector? = null
+val Icons.Rounded.ContentCopy: ImageVector
+    get() {
+        if (_contentCopy != null) return _contentCopy!!
+        _contentCopy = materialIcon(name = "ContentCopy") {
+            materialPath {
+                moveTo(15.0f, 20.0f)
+                horizontalLineTo(5.0f)
+                verticalLineTo(7.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineToRelative(0f)
+                curveTo(3.45f, 6.0f, 3.0f, 6.45f, 3.0f, 7.0f)
+                verticalLineToRelative(13.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(10.0f)
+                curveToRelative(0.55f, 0f, 1f, -0.45f, 1f, -1.0f)
+                verticalLineToRelative(0f)
+                curveTo(16.0f, 20.45f, 15.55f, 20.0f, 15.0f, 20.0f)
+                close()
+                moveTo(20.0f, 16.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                horizontalLineTo(9.0f)
+                curveTo(7.9f, 2f, 7.0f, 2.9f, 7.0f, 4.0f)
+                verticalLineToRelative(12.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(9.0f)
+                curveTo(19.1f, 18.0f, 20.0f, 17.1f, 20.0f, 16.0f)
+                close()
+                moveTo(18.0f, 16.0f)
+                horizontalLineTo(9.0f)
+                verticalLineTo(4.0f)
+                horizontalLineToRelative(9.0f)
+                verticalLineTo(16.0f)
+                close()
+            }
+        }
+        return _contentCopy!!
+    }
+
+private var _palette: ImageVector? = null
+val Icons.Rounded.Palette: ImageVector
+    get() {
+        if (_palette != null) return _palette!!
+        _palette = materialIcon(name = "Palette") {
+            materialPath {
+                moveTo(12.0f, 2f)
+                curveTo(6.49f, 2f, 2f, 6.49f, 2f, 12.0f)
+                reflectiveCurveToRelative(4.49f, 10.0f, 10.0f, 10.0f)
+                curveToRelative(1.38f, 0f, 2.5f, -1.12f, 2.5f, -2.5f)
+                curveToRelative(0f, -0.61f, -0.23f, -1.2f, -0.64f, -1.67f)
+                curveToRelative(-0.08f, -0.1f, -0.13f, -0.21f, -0.13f, -0.33f)
+                curveToRelative(0f, -0.28f, 0.22f, -0.5f, 0.5f, -0.5f)
+                horizontalLineTo(16.0f)
+                curveToRelative(3.31f, 0f, 6.0f, -2.69f, 6.0f, -6.0f)
+                curveTo(22.0f, 6.04f, 17.51f, 2f, 12.0f, 2f)
+                close()
+                moveTo(17.5f, 13.0f)
+                curveToRelative(-0.83f, 0f, -1.5f, -0.67f, -1.5f, -1.5f)
+                curveToRelative(0f, -0.83f, 0.67f, -1.5f, 1.5f, -1.5f)
+                reflectiveCurveToRelative(1.5f, 0.67f, 1.5f, 1.5f)
+                curveTo(19.0f, 12.33f, 18.33f, 13.0f, 17.5f, 13.0f)
+                close()
+                moveTo(14.5f, 9.0f)
+                curveTo(13.67f, 9.0f, 13.0f, 8.33f, 13.0f, 7.5f)
+                curveTo(13.0f, 6.67f, 13.67f, 6.0f, 14.5f, 6.0f)
+                reflectiveCurveTo(16.0f, 6.67f, 16.0f, 7.5f)
+                curveTo(16.0f, 8.33f, 15.33f, 9.0f, 14.5f, 9.0f)
+                close()
+                moveTo(5.0f, 11.5f)
+                curveTo(5.0f, 10.67f, 5.67f, 10.0f, 6.5f, 10.0f)
+                reflectiveCurveTo(8.0f, 10.67f, 8.0f, 11.5f)
+                curveTo(8.0f, 12.33f, 7.33f, 13.0f, 6.5f, 13.0f)
+                reflectiveCurveTo(5.0f, 12.33f, 5.0f, 11.5f)
+                close()
+                moveTo(11.0f, 7.5f)
+                curveTo(11.0f, 8.33f, 10.33f, 9.0f, 9.5f, 9.0f)
+                reflectiveCurveTo(8.0f, 8.33f, 8.0f, 7.5f)
+                curveTo(8.0f, 6.67f, 8.67f, 6.0f, 9.5f, 6.0f)
+                reflectiveCurveTo(11.0f, 6.67f, 11.0f, 7.5f)
+                close()
+            }
+        }
+        return _palette!!
+    }
+
+private var _archive: ImageVector? = null
+val Icons.Rounded.Archive: ImageVector
+    get() {
+        if (_archive != null) return _archive!!
+        _archive = materialIcon(name = "Archive") {
+            materialPath {
+                moveTo(20.54f, 5.23f)
+                lineToRelative(-1.39f, -1.68f)
+                curveTo(18.88f, 3.21f, 18.47f, 3.0f, 18.0f, 3.0f)
+                lineTo(6.0f, 3.0f)
+                curveToRelative(-0.47f, 0f, -0.88f, 0.21f, -1.16f, 0.55f)
+                lineTo(3.46f, 5.23f)
+                curveTo(3.17f, 5.57f, 3.0f, 6.02f, 3.0f, 6.5f)
+                lineTo(3.0f, 19.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                lineTo(21.0f, 6.5f)
+                curveToRelative(0f, -0.48f, -0.17f, -0.93f, -0.46f, -1.27f)
+                close()
+                moveTo(11.65f, 17.15f)
+                lineTo(6.5f, 12.0f)
+                lineTo(10.0f, 12.0f)
+                verticalLineToRelative(-2.0f)
+                horizontalLineToRelative(4.0f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(3.5f)
+                lineToRelative(-5.15f, 5.15f)
+                curveToRelative(-0.19f, 0.19f, -0.51f, 0.19f, -0.7f, 0f)
+                close()
+                moveTo(5.12f, 5.0f)
+                lineToRelative(0.81f, -1.0f)
+                horizontalLineToRelative(12.0f)
+                lineToRelative(0.94f, 1f)
+                lineTo(5.12f, 5.0f)
+                close()
+            }
+        }
+        return _archive!!
+    }
+
+private var _unarchive: ImageVector? = null
+val Icons.Rounded.Unarchive: ImageVector
+    get() {
+        if (_unarchive != null) return _unarchive!!
+        _unarchive = materialIcon(name = "Unarchive") {
+            materialPath {
+                moveTo(20.55f, 5.22f)
+                lineToRelative(-1.39f, -1.68f)
+                curveTo(18.88f, 3.21f, 18.47f, 3.0f, 18.0f, 3.0f)
+                lineTo(6.0f, 3.0f)
+                curveToRelative(-0.47f, 0f, -0.88f, 0.21f, -1.15f, 0.55f)
+                lineTo(3.46f, 5.22f)
+                curveTo(3.17f, 5.57f, 3.0f, 6.01f, 3.0f, 6.5f)
+                lineTo(3.0f, 19.0f)
+                curveToRelative(0f, 1.1f, 0.89f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                lineTo(21.0f, 6.5f)
+                curveToRelative(0f, -0.49f, -0.17f, -0.93f, -0.45f, -1.28f)
+                close()
+                moveTo(12.35f, 9.85f)
+                lineTo(17.5f, 15.0f)
+                lineTo(14.0f, 15.0f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(-4.0f)
+                verticalLineToRelative(-2.0f)
+                lineTo(6.5f, 15.0f)
+                lineToRelative(5.15f, -5.15f)
+                curveToRelative(0.19f, -0.19f, 0.51f, -0.19f, 0.7f, 0f)
+                close()
+                moveTo(5.12f, 5.0f)
+                lineToRelative(0.82f, -1.0f)
+                horizontalLineToRelative(12.0f)
+                lineToRelative(0.93f, 1f)
+                lineTo(5.12f, 5.0f)
+                close()
+            }
+        }
+        return _unarchive!!
+    }
+
+private var _stickyNote2: ImageVector? = null
+val Icons.Rounded.StickyNote2: ImageVector
+    get() {
+        if (_stickyNote2 != null) return _stickyNote2!!
+        _stickyNote2 = materialIcon(name = "StickyNote2") {
+            materialPath {
+                moveTo(19.0f, 3.0f)
+                horizontalLineTo(4.99f)
+                curveTo(3.89f, 3.0f, 3.0f, 3.9f, 3.0f, 5.0f)
+                lineToRelative(0.01f, 14.0f)
+                curveToRelative(0f, 1.1f, 0.89f, 2f, 1.99f, 2f)
+                horizontalLineToRelative(10.0f)
+                lineToRelative(6.0f, -6.0f)
+                verticalLineTo(5.0f)
+                curveTo(21.0f, 3.9f, 20.1f, 3.0f, 19.0f, 3.0f)
+                close()
+                moveTo(8.0f, 8.0f)
+                horizontalLineToRelative(8.0f)
+                curveToRelative(0.55f, 0f, 1f, 0.45f, 1f, 1f)
+                verticalLineToRelative(0f)
+                curveToRelative(0f, 0.55f, -0.45f, 1f, -1.0f, 1f)
+                horizontalLineTo(8.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineToRelative(0f)
+                curveTo(7.0f, 8.45f, 7.45f, 8.0f, 8.0f, 8.0f)
+                close()
+                moveTo(11.0f, 14.0f)
+                horizontalLineTo(8.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineToRelative(0f)
+                curveToRelative(0f, -0.55f, 0.45f, -1.0f, 1f, -1.0f)
+                horizontalLineToRelative(3.0f)
+                curveToRelative(0.55f, 0f, 1f, 0.45f, 1f, 1f)
+                verticalLineToRelative(0f)
+                curveTo(12.0f, 13.55f, 11.55f, 14.0f, 11.0f, 14.0f)
+                close()
+                moveTo(14.0f, 19.5f)
+                verticalLineTo(15.0f)
+                curveToRelative(0f, -0.55f, 0.45f, -1.0f, 1f, -1.0f)
+                horizontalLineToRelative(4.5f)
+                lineTo(14.0f, 19.5f)
+                close()
+            }
+        }
+        return _stickyNote2!!
+    }
+
+private var _checkBox: ImageVector? = null
+val Icons.Rounded.CheckBox: ImageVector
+    get() {
+        if (_checkBox != null) return _checkBox!!
+        _checkBox = materialIcon(name = "CheckBox") {
+            materialPath {
+                moveTo(19.0f, 3.0f)
+                lineTo(5.0f, 3.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                lineTo(21.0f, 5.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+                moveTo(10.71f, 16.29f)
+                curveToRelative(-0.39f, 0.39f, -1.02f, 0.39f, -1.41f, 0f)
+                lineTo(5.71f, 12.7f)
+                curveToRelative(-0.39f, -0.39f, -0.39f, -1.02f, 0f, -1.41f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0f)
+                lineTo(10.0f, 14.17f)
+                lineToRelative(6.88f, -6.88f)
+                curveToRelative(0.39f, -0.39f, 1.02f, -0.39f, 1.41f, 0f)
+                curveToRelative(0.39f, 0.39f, 0.39f, 1.02f, 0f, 1.41f)
+                lineToRelative(-7.58f, 7.59f)
+                close()
+            }
+        }
+        return _checkBox!!
+    }
+
+private var _checkBoxOutlineBlank: ImageVector? = null
+val Icons.Rounded.CheckBoxOutlineBlank: ImageVector
+    get() {
+        if (_checkBoxOutlineBlank != null) return _checkBoxOutlineBlank!!
+        _checkBoxOutlineBlank = materialIcon(name = "CheckBoxOutlineBlank") {
+            materialPath {
+                moveTo(18.0f, 19.0f)
+                lineTo(6.0f, 19.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                lineTo(5.0f, 6.0f)
+                curveToRelative(0f, -0.55f, 0.45f, -1.0f, 1f, -1.0f)
+                horizontalLineToRelative(12.0f)
+                curveToRelative(0.55f, 0f, 1f, 0.45f, 1f, 1f)
+                verticalLineToRelative(12.0f)
+                curveToRelative(0f, 0.55f, -0.45f, 1f, -1.0f, 1f)
+                close()
+                moveTo(19.0f, 3.0f)
+                lineTo(5.0f, 3.0f)
+                curveToRelative(-1.1f, 0f, -2.0f, 0.9f, -2.0f, 2f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2.0f)
+                lineTo(21.0f, 5.0f)
+                curveToRelative(0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                close()
+            }
+        }
+        return _checkBoxOutlineBlank!!
+    }
+
+private var _label: ImageVector? = null
+val Icons.Rounded.Label: ImageVector
+    get() {
+        if (_label != null) return _label!!
+        _label = materialIcon(name = "Label") {
+            materialPath {
+                moveTo(17.63f, 5.84f)
+                curveTo(17.27f, 5.33f, 16.67f, 5.0f, 16.0f, 5.0f)
+                lineTo(5.0f, 5.01f)
+                curveTo(3.9f, 5.01f, 3.0f, 5.9f, 3.0f, 7.0f)
+                verticalLineToRelative(10.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 1.99f, 2f, 1.99f)
+                lineTo(16.0f, 19.0f)
+                curveToRelative(0.67f, 0f, 1.27f, -0.33f, 1.63f, -0.84f)
+                lineToRelative(3.96f, -5.58f)
+                curveToRelative(0.25f, -0.35f, 0.25f, -0.81f, 0f, -1.16f)
+                lineToRelative(-3.96f, -5.58f)
+                close()
+            }
+        }
+        return _label!!
+    }

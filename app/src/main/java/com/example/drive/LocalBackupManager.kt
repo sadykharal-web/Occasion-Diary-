@@ -12,6 +12,10 @@ import com.example.data.DueTransactionType
 import com.example.data.DuesIdentityMatcher
 import com.example.data.EventEntry
 import com.example.data.FamilyProfile
+import com.example.data.NoteCategory
+import com.example.data.NoteColorTone
+import com.example.data.NoteItem
+import com.example.data.NotesStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -37,7 +41,8 @@ data class LocalBackupPayload(
     val events: List<EventEntry> = emptyList(),
     val exportedAtMillis: Long,
     val dueAccounts: List<DueAccount> = emptyList(),
-    val dueTransactions: List<DueTransaction> = emptyList()
+    val dueTransactions: List<DueTransaction> = emptyList(),
+    val notes: List<NoteItem> = emptyList()
 )
 
 data class LocalBackupStatus(
@@ -76,7 +81,8 @@ object LocalBackupManager {
         activities: List<ActivityRecord>,
         events: List<EventEntry>,
         dueAccounts: List<DueAccount> = emptyList(),
-        dueTransactions: List<DueTransaction> = emptyList()
+        dueTransactions: List<DueTransaction> = emptyList(),
+        notes: List<NoteItem> = emptyList()
     ): Result<Long> = withContext(Dispatchers.IO) {
         try {
             val nowMillis = System.currentTimeMillis()
@@ -87,7 +93,8 @@ object LocalBackupManager {
                 activities = activities,
                 events = events,
                 dueAccounts = dueAccounts,
-                dueTransactions = dueTransactions
+                dueTransactions = dueTransactions,
+                notes = notes
             )
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(xlsxBytes)
@@ -137,7 +144,8 @@ object LocalBackupManager {
         activities: List<ActivityRecord>,
         @Suppress("UNUSED_PARAMETER") events: List<EventEntry>,
         dueAccounts: List<DueAccount> = emptyList(),
-        dueTransactions: List<DueTransaction> = emptyList()
+        dueTransactions: List<DueTransaction> = emptyList(),
+        notes: List<NoteItem> = emptyList()
     ): ByteArray {
         val dateFmt = SimpleDateFormat("dd-MM-yyyy", Locale.ENGLISH)
         val savedTimeFmt = SimpleDateFormat("hh:mm:ss a", Locale.ENGLISH)
@@ -253,6 +261,43 @@ object LocalBackupManager {
                 }
                 add(SheetSpec("Dues_Entries", txHeaders, txRows))
             }
+            if (notes.isNotEmpty()) {
+                val noteHeaders = listOf(
+                    "NoteID",
+                    "Title",
+                    "Content",
+                    "ChecklistJson",
+                    "IsChecklistMode",
+                    "IsPinned",
+                    "IsArchived",
+                    "ColorTone",
+                    "Category",
+                    "CreatedDate",
+                    "SavedTime",
+                    "CreatedAtMillis",
+                    "UpdatedAtMillis"
+                )
+                val noteRows = notes.map { note ->
+                    val created = note.createdAtMillis.takeIf { it > 0L } ?: exportedAtMillis
+                    val updated = note.updatedAtMillis.takeIf { it > 0L } ?: created
+                    listOf(
+                        CellValue.Text(note.id),
+                        CellValue.Text(note.title),
+                        CellValue.Text(note.content),
+                        CellValue.Text(NotesStorage.checklistToJsonString(note.checklist)),
+                        CellValue.Bool(note.isChecklistMode),
+                        CellValue.Bool(note.isPinned),
+                        CellValue.Bool(note.isArchived),
+                        CellValue.Text(note.colorTone.wireValue),
+                        CellValue.Text(note.category.wireValue),
+                        CellValue.Text(dateFmt.format(Date(created))),
+                        CellValue.Text(savedTimeFmt.format(Date(created))),
+                        CellValue.Number(created),
+                        CellValue.Number(updated)
+                    )
+                }
+                add(SheetSpec("Notes", noteHeaders, noteRows))
+            }
         }
 
         val baos = ByteArrayOutputStream()
@@ -290,14 +335,20 @@ object LocalBackupManager {
             listOf("dues_entries", "dues_transactions", "due_transactions", "duesentries"),
             null
         )?.let { parseWorksheetRows(it, sharedStrings) } ?: emptyList()
+        val notesTable = resolveSheetBytes(
+            entries,
+            sheetPathsByName,
+            listOf("notes", "note_entries"),
+            null
+        )?.let { parseWorksheetRows(it, sharedStrings) } ?: emptyList()
 
-        val hasDuesSheets = duesAccountsTable.isNotEmpty() || duesTxTable.isNotEmpty()
+        val hasDuesOrNotesSheets = duesAccountsTable.isNotEmpty() || duesTxTable.isNotEmpty() || notesTable.isNotEmpty()
         val explicitLedgerBytes = resolveSheetBytes(
             entries,
             sheetPathsByName,
             listOf("ledger_entries", "lifeline", "activities", "ledger", "sheet1"),
-            if (hasDuesSheets) null else 1
-        ) ?: if (!hasDuesSheets) sheetPathsByName.values.firstOrNull()?.let { entries[it] } else null
+            if (hasDuesOrNotesSheets) null else 1
+        ) ?: if (!hasDuesOrNotesSheets) sheetPathsByName.values.firstOrNull()?.let { entries[it] } else null
 
         val ledgerTable = explicitLedgerBytes
             ?.let { parseWorksheetRows(it, sharedStrings) }
@@ -317,7 +368,8 @@ object LocalBackupManager {
             categoriesTable.isEmpty() &&
             eventsTable.isEmpty() &&
             duesAccountsTable.isEmpty() &&
-            duesTxTable.isEmpty()
+            duesTxTable.isEmpty() &&
+            notesTable.isEmpty()
         ) {
             error("No valid Family Events sheets found inside this Excel (.xlsx) file.")
         }
@@ -509,6 +561,33 @@ object LocalBackupManager {
             )
         }
 
+        val parsedNotes = rowsToMaps(notesTable).mapNotNull { row ->
+            val title = row.cell("title")
+            val content = row.cell("content")
+            val checklist = NotesStorage.checklistFromJsonString(row.cell("checklistjson", "checklist"))
+            if (title.isBlank() && content.isBlank() && checklist.isEmpty()) return@mapNotNull null
+            val createdMs = resolveRowSavedDateTimeMillisOrNull(
+                rawDate = row.cell("createddate"),
+                rawTime = row.cell("savedtime"),
+                rawCombined = "",
+                rawMillis = row.cellLong("createdatmillis", -1L)
+            ) ?: nowMillis
+            val updatedMs = row.cellLong("updatedatmillis", -1L).takeIf { it > 0L } ?: createdMs
+            NoteItem(
+                id = row.cell("noteid", "id").ifBlank { UUID.randomUUID().toString() },
+                title = title,
+                content = content,
+                checklist = checklist,
+                isChecklistMode = row.cellBool("ischecklistmode", checklist.isNotEmpty()),
+                isPinned = row.cellBool("ispinned", false),
+                isArchived = row.cellBool("isarchived", false),
+                colorTone = NoteColorTone.fromWire(row.cell("colortone")),
+                category = NoteCategory.fromWire(row.cell("category")),
+                createdAtMillis = createdMs,
+                updatedAtMillis = updatedMs
+            )
+        }
+
         return LocalBackupPayload(
             categories = categories,
             families = families,
@@ -516,7 +595,8 @@ object LocalBackupManager {
             events = events,
             exportedAtMillis = nowMillis,
             dueAccounts = parsedDueAccounts,
-            dueTransactions = parsedDueTxs
+            dueTransactions = parsedDueTxs,
+            notes = parsedNotes
         )
     }
 
@@ -527,7 +607,8 @@ object LocalBackupManager {
         activities: List<ActivityRecord>,
         events: List<EventEntry>,
         dueAccounts: List<DueAccount> = emptyList(),
-        dueTransactions: List<DueTransaction> = emptyList()
+        dueTransactions: List<DueTransaction> = emptyList(),
+        notes: List<NoteItem> = emptyList()
     ): String {
         val root = JSONObject()
         root.put("app", "LifeLine")
@@ -641,6 +722,26 @@ object LocalBackupManager {
             )
         }
         root.put("dueTransactions", dueTxArray)
+
+        val notesArray = JSONArray()
+        notes.forEach { note ->
+            notesArray.put(
+                JSONObject().apply {
+                    put("id", note.id)
+                    put("title", note.title)
+                    put("content", note.content)
+                    put("checklistJson", NotesStorage.checklistToJsonString(note.checklist))
+                    put("isChecklistMode", note.isChecklistMode)
+                    put("isPinned", note.isPinned)
+                    put("isArchived", note.isArchived)
+                    put("colorTone", note.colorTone.wireValue)
+                    put("category", note.category.wireValue)
+                    put("createdAtMillis", note.createdAtMillis)
+                    put("updatedAtMillis", note.updatedAtMillis)
+                }
+            )
+        }
+        root.put("notes", notesArray)
 
         return root.toString(2)
     }
@@ -776,6 +877,36 @@ object LocalBackupManager {
             }
         }
 
+        val notes = buildList {
+            val arr = root.optJSONArray("notes") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = obj.optString("title")
+                val content = obj.optString("content")
+                val checklistRaw = obj.optString("checklistJson").ifBlank {
+                    obj.optJSONArray("checklist")?.toString().orEmpty()
+                }
+                val checklist = NotesStorage.checklistFromJsonString(checklistRaw)
+                if (title.isBlank() && content.isBlank() && checklist.isEmpty()) continue
+                val createdAt = obj.optLong("createdAtMillis", exportedAt)
+                add(
+                    NoteItem(
+                        id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                        title = title,
+                        content = content,
+                        checklist = checklist,
+                        isChecklistMode = obj.optBoolean("isChecklistMode", checklist.isNotEmpty()),
+                        isPinned = obj.optBoolean("isPinned", false),
+                        isArchived = obj.optBoolean("isArchived", false),
+                        colorTone = NoteColorTone.fromWire(obj.optString("colorTone")),
+                        category = NoteCategory.fromWire(obj.optString("category")),
+                        createdAtMillis = createdAt,
+                        updatedAtMillis = obj.optLong("updatedAtMillis", createdAt)
+                    )
+                )
+            }
+        }
+
         return LocalBackupPayload(
             categories = categories,
             families = families,
@@ -783,7 +914,8 @@ object LocalBackupManager {
             events = events,
             exportedAtMillis = exportedAt,
             dueAccounts = dueAccounts,
-            dueTransactions = dueTransactions
+            dueTransactions = dueTransactions,
+            notes = notes
         )
     }
 
