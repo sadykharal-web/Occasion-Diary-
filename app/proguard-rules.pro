@@ -1,5 +1,6 @@
 # Keep release shrinking & obfuscation fast to prevent cloud bundling timeouts
 -dontoptimize
+-dontobfuscate
 
 -keepattributes SourceFile,LineNumberTable
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*
