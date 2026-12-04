@@ -12,7 +12,10 @@ import java.util.Locale
 object ReminderScheduler {
 
     fun scheduleReminder(context: Context, record: ActivityRecord) {
-        if (!record.reminderEnabled || record.reminderAtMillis <= System.currentTimeMillis()) {
+        if (!NotificationPreferences.isNotificationsEnabled(context) ||
+            !record.reminderEnabled ||
+            record.reminderAtMillis <= System.currentTimeMillis()
+        ) {
             cancelReminder(context, record.id)
             return
         }
@@ -47,9 +50,53 @@ object ReminderScheduler {
         }
     }
 
-    fun showImmediatePreviewNotification(context: Context, record: ActivityRecord) {
+    fun rescheduleAllEnabledReminders(context: Context, records: List<ActivityRecord>) {
+        if (!NotificationPreferences.isNotificationsEnabled(context)) {
+            cancelAllScheduledReminders(context, records)
+            return
+        }
+        records.forEach { record ->
+            scheduleReminder(context, record)
+        }
+    }
+
+    fun cancelAllScheduledReminders(context: Context, records: List<ActivityRecord>) {
+        records.forEach { record ->
+            cancelReminder(context, record.id)
+        }
+    }
+
+    fun showImmediatePreviewNotification(context: Context, record: ActivityRecord): Boolean {
+        if (!NotificationPreferences.isEffectivelyEnabled(context)) {
+            return false
+        }
         val intent = buildReminderIntent(context, record)
         ReminderReceiver().onReceive(context, intent)
+        return true
+    }
+
+    fun showTestNotification(context: Context): Boolean {
+        if (!NotificationPreferences.isEffectivelyEnabled(context)) {
+            return false
+        }
+        val lang = com.example.ui.theme.AppLanguagePreferences.getLanguage(context)
+        val title = lang.pick(
+            "App Notifications Active",
+            "ایپ نوٹیفکیشنز فعال ہیں",
+            "ऐप नोटिफिकेशन सक्रिय हैं"
+        )
+        val body = lang.pick(
+            "Family Events alerts and scheduled reminders are turned on.",
+            "فیملی ایونٹس الرٹس اور مقررہ یاددہانیاں آن ہیں۔",
+            "फैमिली इवेंट्स अलर्ट और निर्धारित रिमाइंडर चालू हैं।"
+        )
+        val intent = Intent(context, ReminderReceiver::class.java).apply {
+            putExtra(ReminderReceiver.EXTRA_ACTIVITY_ID, "app_test_notification")
+            putExtra(ReminderReceiver.EXTRA_TITLE, title)
+            putExtra(ReminderReceiver.EXTRA_BODY, body)
+        }
+        ReminderReceiver().onReceive(context, intent)
+        return true
     }
 
     private fun buildReminderIntent(context: Context, record: ActivityRecord): Intent {

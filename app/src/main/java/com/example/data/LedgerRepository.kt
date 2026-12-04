@@ -1050,7 +1050,9 @@ class LedgerRepository(
         val unmatchedExistingActsByContentSig = linkedMapOf<String, ArrayDeque<ActivityRecord>>()
         existingActs.forEach { act ->
             ActivityIdentityMatcher.saveTimestampSignature(act)?.let { saveSig ->
-                existingActsBySaveSig.putIfAbsent(saveSig, act)
+                if (!existingActsBySaveSig.containsKey(saveSig)) {
+                    existingActsBySaveSig[saveSig] = act
+                }
             }
             unmatchedExistingActsByContentSig
                 .getOrPut(ActivityIdentityMatcher.contentSignature(act)) { ArrayDeque() }

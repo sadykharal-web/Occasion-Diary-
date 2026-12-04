@@ -3441,3 +3441,84 @@ val Icons.Rounded.Label: ImageVector
         }
         return _label!!
     }
+
+private var _attachFile: ImageVector? = null
+val Icons.Rounded.AttachFile: ImageVector
+    get() {
+        if (_attachFile != null) return _attachFile!!
+        _attachFile = materialIcon(name = "AttachFile") {
+            materialPath {
+                moveTo(16.5f, 6.0f)
+                verticalLineToRelative(11.5f)
+                curveToRelative(0f, 2.21f, -1.79f, 4.0f, -4.0f, 4.0f)
+                reflectiveCurveToRelative(-4.0f, -1.79f, -4.0f, -4.0f)
+                verticalLineTo(5.0f)
+                curveToRelative(0f, -1.38f, 1.12f, -2.5f, 2.5f, -2.5f)
+                reflectiveCurveToRelative(2.5f, 1.12f, 2.5f, 2.5f)
+                verticalLineToRelative(10.5f)
+                curveToRelative(0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                reflectiveCurveToRelative(-1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineTo(6.0f)
+                horizontalLineTo(10.0f)
+                verticalLineToRelative(9.5f)
+                curveToRelative(0f, 1.38f, 1.12f, 2.5f, 2.5f, 2.5f)
+                reflectiveCurveToRelative(2.5f, -1.12f, 2.5f, -2.5f)
+                verticalLineTo(5.0f)
+                curveToRelative(0f, -2.21f, -1.79f, -4.0f, -4.0f, -4.0f)
+                reflectiveCurveToRelative(-4.0f, 1.79f, -4.0f, 4.0f)
+                verticalLineToRelative(12.5f)
+                curveToRelative(0f, 3.04f, 2.46f, 5.5f, 5.5f, 5.5f)
+                reflectiveCurveToRelative(5.5f, -2.46f, 5.5f, -5.5f)
+                verticalLineTo(6.0f)
+                horizontalLineToRelative(-1.5f)
+                close()
+            }
+        }
+        return _attachFile!!
+    }
+
+private var _openInNew: ImageVector? = null
+val Icons.Rounded.OpenInNew: ImageVector
+    get() {
+        if (_openInNew != null) return _openInNew!!
+        _openInNew = materialIcon(name = "OpenInNew") {
+            materialPath {
+                moveTo(18.0f, 19.0f)
+                horizontalLineTo(6.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, -0.45f, -1.0f, -1.0f)
+                verticalLineTo(6.0f)
+                curveToRelative(0f, -0.55f, 0.45f, -1.0f, 1.0f, -1.0f)
+                horizontalLineToRelative(5.0f)
+                curveToRelative(0.55f, 0f, 1.0f, -0.45f, 1.0f, -1.0f)
+                reflectiveCurveToRelative(-0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineTo(5.0f)
+                curveToRelative(-1.11f, 0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                verticalLineToRelative(14.0f)
+                curveToRelative(0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                horizontalLineToRelative(14.0f)
+                curveToRelative(1.1f, 0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                verticalLineToRelative(-6.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
+                verticalLineToRelative(5.0f)
+                curveToRelative(0f, 0.55f, -0.45f, 1.0f, -1.0f, 1.0f)
+                close()
+                moveTo(14.0f, 4.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                horizontalLineToRelative(2.59f)
+                lineToRelative(-9.13f, 9.13f)
+                curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0f, 1.41f)
+                curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0f)
+                lineTo(19.0f, 6.41f)
+                verticalLineTo(9.0f)
+                curveToRelative(0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
+                reflectiveCurveToRelative(1.0f, -0.45f, 1.0f, -1.0f)
+                verticalLineTo(4.0f)
+                curveToRelative(0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
+                horizontalLineToRelative(-5.0f)
+                curveToRelative(-0.55f, 0f, -1.0f, 0.45f, -1.0f, 1.0f)
+                close()
+            }
+        }
+        return _openInNew!!
+    }

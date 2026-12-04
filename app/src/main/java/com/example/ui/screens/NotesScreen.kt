@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -61,6 +63,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -70,6 +74,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.NoteAttachment
 import com.example.data.NoteCategory
 import com.example.data.NoteChecklistItem
 import com.example.data.NoteColorTone
@@ -82,6 +87,7 @@ import com.example.ui.components.formatDisplayDateTimeShort
 import com.example.ui.components.rememberVoiceInputLauncher
 import com.example.ui.icons.automirrored.rounded.Sort
 import com.example.ui.icons.rounded.Archive
+import com.example.ui.icons.rounded.AttachFile
 import com.example.ui.icons.rounded.CheckBox
 import com.example.ui.icons.rounded.CheckBoxOutlineBlank
 import com.example.ui.icons.rounded.Checklist
@@ -98,6 +104,7 @@ import com.example.ui.theme.LocalAppDarkTheme
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
 import com.example.ui.viewmodel.NotesUiState
+import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,7 +124,8 @@ fun NotesScreen(
         isPinned: Boolean,
         isArchived: Boolean,
         colorTone: NoteColorTone,
-        category: NoteCategory
+        category: NoteCategory,
+        attachments: List<NoteAttachment>
     ) -> Unit,
     onTogglePin: (String) -> Unit,
     onToggleArchive: (String) -> Unit,
@@ -168,7 +176,7 @@ fun NotesScreen(
                 openEditor = false
                 editingNote = null
             },
-            onSave = { title, content, checklist, isChecklistMode, isPinned, isArchived, colorTone, category ->
+            onSave = { title, content, checklist, isChecklistMode, isPinned, isArchived, colorTone, category, attachments ->
                 onSaveNote(
                     editingNote?.id,
                     title,
@@ -178,7 +186,8 @@ fun NotesScreen(
                     isPinned,
                     isArchived,
                     colorTone,
-                    category
+                    category,
+                    attachments
                 )
                 openEditor = false
                 editingNote = null
@@ -815,13 +824,22 @@ private fun NoteCard(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isDark = LocalAppDarkTheme.current
     val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
     var menuExpanded by remember { mutableStateOf(false) }
+    var previewImageAtt by remember { mutableStateOf<NoteAttachment?>(null) }
 
     val bg = note.colorTone.cardBg(isDark)
     val border = note.colorTone.cardBorder(isDark)
+
+    previewImageAtt?.let { att ->
+        NoteAttachmentImageViewerDialog(
+            attachment = att,
+            onDismiss = { previewImageAtt = null }
+        )
+    }
 
     Card(
         onClick = onClick,
@@ -1049,6 +1067,103 @@ private fun NoteCard(
                                 "+${total - 4} more items ($done/$total done)",
                                 "+${total - 4} مزید آئٹمز ($done/$total مکمل)",
                                 "+${total - 4} और आइटम ($done/$total पूर्ण)"
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
+            val images = remember(note.attachments) { note.imageAttachments() }
+            val files = remember(note.attachments) { note.fileAttachments() }
+
+            if (images.isNotEmpty()) {
+                val firstImg = images.first()
+                val previewBitmap = remember(firstImg.localPath) {
+                    if (File(firstImg.localPath).exists()) {
+                        runCatching {
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                            BitmapFactory.decodeFile(firstImg.localPath, opts)?.asImageBitmap()
+                        }.getOrNull()
+                    } else null
+                }
+                if (previewBitmap != null) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .testTag("note_card_image_${firstImg.id}")
+                            .clickable { previewImageAtt = firstImg }
+                    ) {
+                        Image(
+                            bitmap = previewBitmap,
+                            contentDescription = firstImg.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        if (images.size > 1) {
+                            Surface(
+                                color = Color.Black.copy(alpha = 0.62f),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .align(Alignment.BottomEnd)
+                                    .padding(6.dp)
+                            ) {
+                                Text(
+                                    text = "+${images.size - 1}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (files.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    files.take(2).forEach { fileAtt ->
+                        Surface(
+                            onClick = { openNoteAttachmentFile(context, fileAtt, lang) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.5f else 0.78f),
+                            border = BorderStroke(1.dp, border.copy(alpha = 0.7f)),
+                            modifier = Modifier.testTag("note_card_file_${fileAtt.id}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AttachFile,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = fileAtt.name.ifBlank { "File" },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                    if (files.size > 2) {
+                        Text(
+                            text = lang.pick(
+                                "+${files.size - 2} more files",
+                                "+${files.size - 2} مزید فائلیں",
+                                "+${files.size - 2} और फ़ाइलें"
                             ),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.primary

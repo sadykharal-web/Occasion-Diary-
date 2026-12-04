@@ -1,6 +1,11 @@
 package com.example.data
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.Color
 import com.example.ui.theme.AppLanguage
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -9,6 +14,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.FileOutputStream
+import java.util.Locale
 import java.util.UUID
 
 enum class NoteColorTone(
@@ -130,12 +137,33 @@ data class NoteChecklistItem(
     val isChecked: Boolean = false
 )
 
+enum class NoteAttachmentType(val wireValue: String) {
+    IMAGE("IMAGE"),
+    FILE("FILE");
+
+    companion object {
+        fun fromWire(raw: String?): NoteAttachmentType {
+            return entries.firstOrNull { it.wireValue.equals(raw?.trim(), ignoreCase = true) } ?: FILE
+        }
+    }
+}
+
+data class NoteAttachment(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String = "",
+    val localPath: String = "",
+    val mimeType: String = "application/octet-stream",
+    val sizeBytes: Long = 0L,
+    val type: NoteAttachmentType = NoteAttachmentType.FILE
+)
+
 data class NoteItem(
     val id: String = UUID.randomUUID().toString(),
     val userId: String = "",
     val title: String = "",
     val content: String = "",
     val checklist: List<NoteChecklistItem> = emptyList(),
+    val attachments: List<NoteAttachment> = emptyList(),
     val isChecklistMode: Boolean = false,
     val isPinned: Boolean = false,
     val isArchived: Boolean = false,
@@ -147,6 +175,12 @@ data class NoteItem(
     fun checklistDoneCount(): Int = checklist.count { it.isChecked }
 
     fun checklistTotalCount(): Int = checklist.size
+
+    fun imageAttachments(): List<NoteAttachment> =
+        attachments.filter { it.type == NoteAttachmentType.IMAGE && it.localPath.isNotBlank() }
+
+    fun fileAttachments(): List<NoteAttachment> =
+        attachments.filter { it.type == NoteAttachmentType.FILE && it.localPath.isNotBlank() }
 
     fun wordCount(): Int {
         val combined = buildString {
@@ -181,6 +215,11 @@ data class NoteItem(
                 val mark = if (item.isChecked) "[x]" else "[ ]"
                 appendLine("$mark ${item.text}")
             }
+        }
+        if (attachments.isNotEmpty()) {
+            appendLine()
+            val label = language.pick("Attachments", "منسلک فائلیں", "अटैचमेंट")
+            appendLine("$label (${attachments.size}): ${attachments.joinToString(", ") { it.name.ifBlank { it.type.wireValue } }}")
         }
     }.trim()
 }
@@ -230,7 +269,8 @@ object NotesFilterHelper {
             val matchesQuery = q.isEmpty() ||
                 note.title.contains(q, ignoreCase = true) ||
                 note.content.contains(q, ignoreCase = true) ||
-                note.checklist.any { it.text.contains(q, ignoreCase = true) }
+                note.checklist.any { it.text.contains(q, ignoreCase = true) } ||
+                note.attachments.any { it.name.contains(q, ignoreCase = true) }
             matchesArchive && matchesCategory && matchesQuery
         }
 
@@ -336,7 +376,8 @@ object NotesStorage {
                 val key = idNormalizer(pulled.id)
                 val existing = byId[key]
                 if (existing == null || pulled.updatedAtMillis >= existing.updatedAtMillis) {
-                    byId[key] = pulled.copy(id = key)
+                    val mergedAttachments = if (pulled.attachments.isNotEmpty()) pulled.attachments else existing?.attachments.orEmpty()
+                    byId[key] = pulled.copy(id = key, attachments = mergedAttachments)
                 }
             }
             current.copy(
@@ -357,7 +398,10 @@ object NotesStorage {
             current.notes.forEach { note ->
                 val key = idNormalizer(note.id)
                 byId[key] = note.copy(id = key)
-                sigToId.putIfAbsent(noteSemanticSignature(note), key)
+                val sig = noteSemanticSignature(note)
+                if (!sigToId.containsKey(sig)) {
+                    sigToId[sig] = key
+                }
             }
             cloudNotes.forEach { cloud ->
                 val cloudKey = idNormalizer(cloud.id)
@@ -370,10 +414,14 @@ object NotesStorage {
                 val existing = matchedId?.let { byId[it] }
                 if (existing == null) {
                     byId[cloudKey] = cloud.copy(id = cloudKey)
-                    sigToId[noteSemanticSignature(cloud)] = cloudKey
+                    val sig = noteSemanticSignature(cloud)
+                    if (!sigToId.containsKey(sig)) {
+                        sigToId[sig] = cloudKey
+                    }
                     addedOrUpdated++
-                } else if (cloud.updatedAtMillis > existing.updatedAtMillis) {
-                    byId[existing.id] = cloud.copy(id = existing.id)
+                } else if (cloud.updatedAtMillis >= existing.updatedAtMillis) {
+                    val mergedAttachments = if (cloud.attachments.isNotEmpty()) cloud.attachments else existing.attachments
+                    byId[existing.id] = cloud.copy(id = existing.id, attachments = mergedAttachments)
                     addedOrUpdated++
                 }
             }
@@ -402,6 +450,176 @@ object NotesStorage {
             NotesSnapshot(notes = byId.values.sortedByDescending { it.updatedAtMillis })
         }
         return restored
+    }
+
+    private const val ATTACHMENTS_DIR = "note_attachments"
+
+    fun saveImageAttachment(context: Context, sourceUri: Uri): NoteAttachment? {
+        return runCatching {
+            val appCtx = context.applicationContext
+            val dir = File(appCtx.filesDir, ATTACHMENTS_DIR).apply { if (!exists()) mkdirs() }
+            val id = UUID.randomUUID().toString()
+            val displayName = resolveDisplayName(appCtx, sourceUri)
+                ?.takeIf { it.isNotBlank() }
+                ?: "Photo_${id.take(6)}.jpg"
+            val destFile = File(dir, "img_${id}.jpg")
+
+            val rawBytes = appCtx.contentResolver.openInputStream(sourceUri)?.use { it.readBytes() }
+                ?: return null
+            if (rawBytes.isEmpty()) return null
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, boundsOpts)
+            val maxDim = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            var sampleSize = 1
+            while (maxDim / sampleSize > 1600) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size, decodeOpts)
+            if (bitmap != null) {
+                FileOutputStream(destFile).use { fos ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, 85, fos)
+                }
+                bitmap.recycle()
+            } else {
+                destFile.writeBytes(rawBytes)
+            }
+            NoteAttachment(
+                id = id,
+                name = displayName,
+                localPath = destFile.absolutePath,
+                mimeType = "image/jpeg",
+                sizeBytes = destFile.length(),
+                type = NoteAttachmentType.IMAGE
+            )
+        }.getOrNull()
+    }
+
+    fun saveFileAttachment(context: Context, sourceUri: Uri): NoteAttachment? {
+        return runCatching {
+            val appCtx = context.applicationContext
+            val dir = File(appCtx.filesDir, ATTACHMENTS_DIR).apply { if (!exists()) mkdirs() }
+            val id = UUID.randomUUID().toString()
+            val rawName = resolveDisplayName(appCtx, sourceUri)
+                ?.takeIf { it.isNotBlank() }
+                ?: "File_${id.take(6)}"
+            val detectedMime = appCtx.contentResolver.getType(sourceUri)?.takeIf { it.isNotBlank() }
+                ?: guessMimeTypeFromName(rawName)
+            val rawExt = rawName.substringAfterLast('.', "").lowercase(Locale.ENGLISH)
+                .filter { it.isLetterOrDigit() }
+                .take(8)
+            val mimeExt = MimeTypeMap.getSingleton().getExtensionFromMimeType(detectedMime)
+                ?.lowercase(Locale.ENGLISH)
+                ?.filter { it.isLetterOrDigit() }
+                ?.take(8)
+                .orEmpty()
+            val ext = rawExt.ifBlank { mimeExt }
+            val fileName = if (ext.isNotBlank()) "file_${id}.$ext" else "file_${id}"
+            val destFile = File(dir, fileName)
+
+            val input = appCtx.contentResolver.openInputStream(sourceUri) ?: return null
+            var totalCopied = 0L
+            input.use { stream ->
+                FileOutputStream(destFile).use { out ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = stream.read(buffer)
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        totalCopied += read
+                    }
+                    out.flush()
+                }
+            }
+            if (totalCopied <= 0L) {
+                runCatching { destFile.delete() }
+                return null
+            }
+
+            NoteAttachment(
+                id = id,
+                name = rawName,
+                localPath = destFile.absolutePath,
+                mimeType = detectedMime,
+                sizeBytes = destFile.length(),
+                type = NoteAttachmentType.FILE
+            )
+        }.getOrNull()
+    }
+
+    private fun resolveDisplayName(context: Context, uri: Uri): String? {
+        val fromQuery = runCatching {
+            context.contentResolver.query(
+                uri,
+                arrayOf(OpenableColumns.DISPLAY_NAME),
+                null,
+                null,
+                null
+            )?.use { cursor ->
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0 && cursor.moveToFirst()) cursor.getString(idx) else null
+            }
+        }.getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+        if (fromQuery != null) return fromQuery
+        return uri.lastPathSegment?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun guessMimeTypeFromName(name: String): String {
+        val ext = name.substringAfterLast('.', "").lowercase(Locale.ENGLISH)
+        if (ext.isBlank()) return "application/octet-stream"
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+            ?: when (ext) {
+                "pdf" -> "application/pdf"
+                "txt", "log", "csv" -> "text/plain"
+                "json" -> "application/json"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "xls" -> "application/vnd.ms-excel"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "doc" -> "application/msword"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                else -> "application/octet-stream"
+            }
+    }
+
+    fun formatFileSize(bytes: Long): String {
+        val safe = bytes.coerceAtLeast(0L)
+        return when {
+            safe < 1024L -> "$safe B"
+            safe < 1024L * 1024L -> "${(safe / 1024L).coerceAtLeast(1L)} KB"
+            else -> String.format(Locale.ENGLISH, "%.1f MB", safe / (1024.0 * 1024.0))
+        }
+    }
+
+    fun deleteAttachmentFile(path: String) {
+        if (path.isBlank()) return
+        runCatching {
+            val file = File(path)
+            if (file.parentFile?.name == ATTACHMENTS_DIR && file.exists()) {
+                file.delete()
+            }
+        }
+    }
+
+    fun cleanupOrphanedAttachments(context: Context, candidatePaths: Collection<String>) {
+        val distinct = candidatePaths.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (distinct.isEmpty()) return
+        val livePaths = getCurrentSnapshot(context).notes
+            .flatMap { it.attachments }
+            .map { it.localPath }
+            .toSet()
+        val trashPaths = TrashStorage.loadValidItems(context)
+            .flatMap { it.notes }
+            .flatMap { it.attachments }
+            .map { it.localPath }
+            .toSet()
+        distinct.forEach { path ->
+            if (path !in livePaths && path !in trashPaths) {
+                deleteAttachmentFile(path)
+            }
+        }
     }
 
     private fun ensureLoaded(context: Context): NotesSnapshot {
@@ -500,6 +718,23 @@ object NotesStorage {
                 }
             }
         )
+        put(
+            "attachments",
+            JSONArray().apply {
+                note.attachments.forEach { att ->
+                    put(
+                        JSONObject().apply {
+                            put("id", att.id)
+                            put("name", att.name)
+                            put("localPath", att.localPath)
+                            put("mimeType", att.mimeType)
+                            put("sizeBytes", att.sizeBytes)
+                            put("type", att.type.wireValue)
+                        }
+                    )
+                }
+            }
+        )
     }
 
     fun jsonToNote(obj: JSONObject): NoteItem {
@@ -520,12 +755,34 @@ object NotesStorage {
                 }
             }
         }
+        val attachmentsArr = obj.optJSONArray("attachments")
+        val attachments = buildList {
+            if (attachmentsArr != null) {
+                for (i in 0 until attachmentsArr.length()) {
+                    val attObj = attachmentsArr.optJSONObject(i) ?: continue
+                    val path = attObj.optString("localPath").trim()
+                    if (path.isNotEmpty()) {
+                        add(
+                            NoteAttachment(
+                                id = attObj.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                name = attObj.optString("name"),
+                                localPath = path,
+                                mimeType = attObj.optString("mimeType").ifBlank { "application/octet-stream" },
+                                sizeBytes = attObj.optLong("sizeBytes", 0L).coerceAtLeast(0L),
+                                type = NoteAttachmentType.fromWire(attObj.optString("type"))
+                            )
+                        )
+                    }
+                }
+            }
+        }
         return NoteItem(
             id = obj.optString("id").ifBlank { UUID.randomUUID().toString() },
             userId = obj.optString("userId"),
             title = obj.optString("title"),
             content = obj.optString("content"),
             checklist = checklist,
+            attachments = attachments,
             isChecklistMode = obj.optBoolean("isChecklistMode", checklist.isNotEmpty()),
             isPinned = obj.optBoolean("isPinned", false),
             isArchived = obj.optBoolean("isArchived", false),
@@ -538,7 +795,7 @@ object NotesStorage {
 
     fun toJsonString(snapshot: NotesSnapshot): String {
         return JSONObject().apply {
-            put("version", 1)
+            put("version", 2)
             put(
                 "notes",
                 JSONArray().apply {
@@ -557,7 +814,11 @@ object NotesStorage {
                     for (i in 0 until arr.length()) {
                         val obj = arr.optJSONObject(i) ?: continue
                         val note = jsonToNote(obj)
-                        if (note.title.isNotBlank() || note.content.isNotBlank() || note.checklist.isNotEmpty()) {
+                        if (note.title.isNotBlank() ||
+                            note.content.isNotBlank() ||
+                            note.checklist.isNotEmpty() ||
+                            note.attachments.isNotEmpty()
+                        ) {
                             add(note)
                         }
                     }

@@ -536,11 +536,13 @@ fun DuesScreen(
                         onValueChange = onSearchQueryChange,
                         placeholder = {
                             Text(
-                                lang.pick(
-                                    en = "Search name, phone, address, or note...",
-                                    ur = "نام، فون، ایڈریس یا نوٹ تلاش کریں...",
-                                    hi = "नाम, फ़ोन, पता या नोट खोजें..."
-                                )
+                                text = lang.pick(
+                                    en = "Search...",
+                                    ur = "تلاش کریں...",
+                                    hi = "खोजें..."
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
@@ -802,24 +804,17 @@ private fun DuesHeroCard(
 
                 Surface(
                     color = Color.White.copy(alpha = 0.16f),
-                    shape = RoundedCornerShape(50)
+                    shape = CircleShape
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Box(
+                        modifier = Modifier.padding(10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AccountBalanceWallet,
                             contentDescription = null,
                             tint = Color.White,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = lang.pick("Separate Khata", "الگ کھاتہ", "अलग खाता"),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }

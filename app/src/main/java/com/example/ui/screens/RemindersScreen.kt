@@ -1,8 +1,8 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,8 @@ import androidx.compose.material.icons.rounded.Lock
 import com.example.ui.icons.rounded.LockOpen
 import com.example.ui.icons.rounded.NotificationsActive
 import com.example.ui.icons.rounded.NotificationsNone
+import com.example.ui.icons.rounded.NotificationsOff
+import com.example.ui.icons.rounded.OpenInNew
 import com.example.ui.icons.rounded.Password
 import com.example.ui.icons.rounded.PhoneAndroid
 import com.example.ui.icons.rounded.Save
@@ -52,6 +55,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,13 +67,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.cloud.CloudSyncStatus
 import com.example.data.ActivityRecord
 import com.example.data.DropdownCatalog
 import com.example.data.TrashedItem
 import com.example.data.UiState
 import com.example.drive.LocalBackupStatus
+import com.example.reminders.NotificationPreferences
 import com.example.reminders.ReminderScheduler
 import com.example.security.AppLockManager
 import com.example.ui.components.CategoryBadge
@@ -81,7 +88,6 @@ import com.example.ui.components.formatReminderOffsetLabel
 import com.example.ui.theme.AppLanguage
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
-import com.example.ui.theme.localizedEventTypeLabel
 import com.example.ui.theme.localizedEventTypeLabel
 import com.example.ui.viewmodel.LedgerDashboardData
 
@@ -160,9 +166,59 @@ fun RemindersScreen(
             .sortedBy { it.eventDateMillis }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var appNotificationsEnabled by remember {
+        mutableStateOf(NotificationPreferences.isNotificationsEnabled(context))
+    }
+    var hasNotificationPermission by remember {
+        mutableStateOf(NotificationPreferences.hasNotificationPermission(context))
+    }
+    var systemNotificationsAllowed by remember {
+        mutableStateOf(NotificationPreferences.areSystemNotificationsAllowed(context))
+    }
+    var notificationChannelEnabled by remember {
+        mutableStateOf(NotificationPreferences.isNotificationChannelEnabled(context))
+    }
+
+    fun refreshNotificationStatus() {
+        appNotificationsEnabled = NotificationPreferences.isNotificationsEnabled(context)
+        hasNotificationPermission = NotificationPreferences.hasNotificationPermission(context)
+        systemNotificationsAllowed = NotificationPreferences.areSystemNotificationsAllowed(context)
+        notificationChannelEnabled = NotificationPreferences.isNotificationChannelEnabled(context)
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshNotificationStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
-    ) { }
+    ) { granted ->
+        refreshNotificationStatus()
+        if (granted) {
+            appNotificationsEnabled = true
+            NotificationPreferences.setNotificationsEnabled(context, true)
+            ReminderScheduler.rescheduleAllEnabledReminders(context, activities)
+        } else {
+            Toast.makeText(
+                context,
+                lang.pick(
+                    "Allow notifications in Android System Settings to receive alerts",
+                    "نوٹیفکیشن حاصل کرنے کے لیے اینڈرائیڈ سسٹم سیٹنگز سے اجازت دیں",
+                    "अलर्ट पाने के लिए Android सिस्टम सेटिंग्स से नोटिफिकेशन की अनुमति दें"
+                ),
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -316,7 +372,7 @@ fun RemindersScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            AppLanguage.entries.forEach { option ->
+                            listOf(AppLanguage.ENGLISH, AppLanguage.URDU).forEach { option ->
                                 val selected = appLanguage == option
                                 FilterChip(
                                     selected = selected,
@@ -473,6 +529,236 @@ fun RemindersScreen(
                                         Text(strings.lockNow)
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // App Notifications Card
+            item {
+                val notificationsBlockedBySystem =
+                    appNotificationsEnabled && (!systemNotificationsAllowed || !notificationChannelEnabled)
+                val notificationsEffectivelyActive =
+                    appNotificationsEnabled && systemNotificationsAllowed && notificationChannelEnabled
+
+                Card(
+                    shape = RoundedCornerShape(22.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = when {
+                            notificationsEffectivelyActive ->
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.36f)
+                            notificationsBlockedBySystem ->
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.30f)
+                            else -> MaterialTheme.colorScheme.surface
+                        }
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                    modifier = Modifier.testTag("settings_app_notifications_card")
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = when {
+                                        notificationsEffectivelyActive -> MaterialTheme.colorScheme.primaryContainer
+                                        notificationsBlockedBySystem -> MaterialTheme.colorScheme.errorContainer
+                                        else -> MaterialTheme.colorScheme.surfaceVariant
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (notificationsEffectivelyActive) {
+                                            Icons.Rounded.NotificationsActive
+                                        } else {
+                                            Icons.Rounded.NotificationsOff
+                                        },
+                                        contentDescription = null,
+                                        tint = when {
+                                            notificationsEffectivelyActive -> MaterialTheme.colorScheme.primary
+                                            notificationsBlockedBySystem -> MaterialTheme.colorScheme.error
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        modifier = Modifier
+                                            .padding(10.dp)
+                                            .size(22.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = lang.pick(
+                                            "App Notifications",
+                                            "ایپ نوٹیفکیشنز",
+                                            "ऐप नोटिफिकेशन"
+                                        ),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = when {
+                                            !appNotificationsEnabled -> lang.pick(
+                                                "Off • Event alerts & reminders are muted",
+                                                "بند • ایونٹ الرٹس اور یاددہانیاں بند ہیں",
+                                                "बंद • इवेंट अलर्ट और रिमाइंडर बंद हैं"
+                                            )
+                                            notificationsBlockedBySystem -> lang.pick(
+                                                "Blocked in Android Settings • Tap System Settings to allow",
+                                                "اینڈرائیڈ سیٹنگز میں بند ہیں • اجازت کے لیے سسٹم سیٹنگز کھولیں",
+                                                "Android सेटिंग्स में बंद हैं • अनुमति देने के लिए सिस्टम सेटिंग्स खोलें"
+                                            )
+                                            else -> lang.pick(
+                                                "On • Event alerts & reminders are active",
+                                                "آن • ایونٹ الرٹس اور یاددہانیاں فعال ہیں",
+                                                "चालू • इवेंट अलर्ट और रिमाइंडर सक्रिय हैं"
+                                            )
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (notificationsBlockedBySystem) {
+                                            MaterialTheme.colorScheme.error
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = appNotificationsEnabled,
+                                onCheckedChange = { wantEnable ->
+                                    appNotificationsEnabled = wantEnable
+                                    NotificationPreferences.setNotificationsEnabled(context, wantEnable)
+                                    if (wantEnable) {
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            !NotificationPreferences.hasNotificationPermission(context)
+                                        ) {
+                                            notificationPermissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        }
+                                        ReminderScheduler.rescheduleAllEnabledReminders(context, activities)
+                                    } else {
+                                        ReminderScheduler.cancelAllScheduledReminders(context, activities)
+                                    }
+                                    refreshNotificationStatus()
+                                },
+                                modifier = Modifier.testTag("settings_app_notifications_switch")
+                            )
+                        }
+
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    when {
+                                        !appNotificationsEnabled -> {
+                                            Toast.makeText(
+                                                context,
+                                                lang.pick(
+                                                    "Turn on App Notifications first",
+                                                    "پہلے ایپ نوٹیفکیشنز آن کریں",
+                                                    "पहले ऐप नोटिफिकेशन चालू करें"
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                            !hasNotificationPermission -> {
+                                            notificationPermissionLauncher.launch(
+                                                Manifest.permission.POST_NOTIFICATIONS
+                                            )
+                                        }
+                                        !systemNotificationsAllowed || !notificationChannelEnabled -> {
+                                            Toast.makeText(
+                                                context,
+                                                lang.pick(
+                                                    "Enable notifications in Android Settings",
+                                                    "اینڈرائیڈ سیٹنگز میں نوٹیفکیشن آن کریں",
+                                                    "Android सेटिंग्स में नोटिफिकेशन चालू करें"
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                            NotificationPreferences.openAppNotificationSettings(context)
+                                        }
+                                        else -> {
+                                            val sent = ReminderScheduler.showTestNotification(context)
+                                            if (sent) {
+                                                Toast.makeText(
+                                                    context,
+                                                    lang.pick(
+                                                        "Test notification sent",
+                                                        "ٹیسٹ نوٹیفکیشن بھیج دیا گیا",
+                                                        "टेस्ट नोटिफिकेशन भेज दिया गया"
+                                                    ),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_test_notification_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.NotificationsActive,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = lang.pick(
+                                        "Test Alert",
+                                        "ٹیسٹ الرٹ",
+                                        "टेस्ट अलर्ट"
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    NotificationPreferences.openAppNotificationSettings(context)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_system_notifications_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = lang.pick(
+                                        "System Settings",
+                                        "سسٹم سیٹنگز",
+                                        "सिस्टम सेटिंग्स"
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -846,14 +1132,17 @@ fun RemindersScreen(
                                 Switch(
                                     checked = item.reminderEnabled,
                                     onCheckedChange = { enable ->
-                                        if (enable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            val granted = ContextCompat.checkSelfPermission(
-                                                context,
-                                                Manifest.permission.POST_NOTIFICATIONS
-                                            ) == PackageManager.PERMISSION_GRANTED
-                                            if (!granted) {
-                                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        if (enable) {
+                                            appNotificationsEnabled = true
+                                            NotificationPreferences.setNotificationsEnabled(context, true)
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                !NotificationPreferences.hasNotificationPermission(context)
+                                            ) {
+                                                notificationPermissionLauncher.launch(
+                                                    Manifest.permission.POST_NOTIFICATIONS
+                                                )
                                             }
+                                            refreshNotificationStatus()
                                         }
                                         onToggleReminder(item, enable)
                                     }
@@ -884,7 +1173,31 @@ fun RemindersScreen(
                                         )
                                         OutlinedButton(
                                             onClick = {
-                                                ReminderScheduler.showImmediatePreviewNotification(context, item)
+                                                val sent = ReminderScheduler.showImmediatePreviewNotification(
+                                                    context,
+                                                    item
+                                                )
+                                                if (!sent) {
+                                                    if (!appNotificationsEnabled) {
+                                                        Toast.makeText(
+                                                            context,
+                                                            lang.pick(
+                                                                "Turn on App Notifications above first",
+                                                                "پہلے اوپر ایپ نوٹیفکیشنز آن کریں",
+                                                                "पहले ऊपर ऐप नोटिफिकेशन चालू करें"
+                                                            ),
+                                                            Toast.LENGTH_SHORT
+                                                        ).show()
+                                                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                                        !NotificationPreferences.hasNotificationPermission(context)
+                                                    ) {
+                                                        notificationPermissionLauncher.launch(
+                                                            Manifest.permission.POST_NOTIFICATIONS
+                                                        )
+                                                    } else {
+                                                        NotificationPreferences.openAppNotificationSettings(context)
+                                                    }
+                                                }
                                             },
                                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                             shape = RoundedCornerShape(8.dp)

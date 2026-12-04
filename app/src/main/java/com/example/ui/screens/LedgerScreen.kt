@@ -1683,7 +1683,7 @@ internal fun ActivitySummaryCard(
                             overflow = TextOverflow.Ellipsis
                         )
                         val meta = buildList {
-                            if (record.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${record.fatherName}")
+                            if (record.fatherName.isNotBlank()) add(record.fatherName)
                             if (record.address.isNotBlank()) add(record.address)
                         }.joinToString(" • ")
                         if (meta.isNotEmpty()) {
@@ -2065,7 +2065,7 @@ private fun SameDateEventGroupCard(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         val sub = buildList {
-                                            if (entry.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${entry.fatherName}")
+                                            if (entry.fatherName.isNotBlank()) add(entry.fatherName)
                                             if (entry.address.isNotBlank()) add(entry.address)
                                         }.joinToString(" • ")
                                         if (sub.isNotEmpty()) {

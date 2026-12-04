@@ -586,11 +586,8 @@ fun OfflineWorldViewer(
                                         return null
                                     }
 
-                                    override fun shouldOverrideUrlLoading(
-                                        view: WebView?,
-                                        request: WebResourceRequest?
-                                    ): Boolean {
-                                        val uri = request?.url ?: return true
+                                    private fun handleOfflineUrlOverride(uri: Uri?): Boolean {
+                                        if (uri == null) return true
                                         val bundle = activeBundle
                                         if (bundle != null && (uri.scheme == "http" || uri.scheme == "https")) {
                                             val target = uri.toString()
@@ -605,6 +602,18 @@ fun OfflineWorldViewer(
                                             return canonical == null || !canonical.startsWith(allowedDir)
                                         }
                                         return uri.scheme != "about" && uri.scheme != "data"
+                                    }
+
+                                    override fun shouldOverrideUrlLoading(
+                                        view: WebView?,
+                                        request: WebResourceRequest?
+                                    ): Boolean = handleOfflineUrlOverride(request?.url)
+
+                                    @Deprecated("Deprecated in Java")
+                                    @Suppress("DEPRECATION")
+                                    override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                        val parsed = url?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                                        return handleOfflineUrlOverride(parsed)
                                     }
 
                                     @RequiresApi(Build.VERSION_CODES.O)

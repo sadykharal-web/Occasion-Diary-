@@ -709,6 +709,15 @@ object PdfReportGenerator {
                     }
                 }
             }
+            if (note.attachments.isNotEmpty()) {
+                val names = note.attachments.joinToString(", ") { it.name.ifBlank { it.type.wireValue } }
+                val attLabel = language.pick("Attachments", "منسلک فائلیں", "अटैचमेंट")
+                wrapLine("$attLabel (${note.attachments.size}): $names", maxChars = 78).forEach { line ->
+                    y = ensureSpace(16f, y)
+                    canvas.drawText(line, MARGIN, y + 11f, metaPaint)
+                    y += 14f
+                }
+            }
 
             if (idx < notes.lastIndex) {
                 y = ensureSpace(14f, y)

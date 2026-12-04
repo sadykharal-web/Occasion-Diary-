@@ -72,28 +72,31 @@ fun filterFamiliesForCompare(
     families: List<FamilyProfile>,
     query: String
 ): List<FamilyProfile> {
-    val cleanQuery = query.trim().lowercase()
+    val cleanQuery = query.trim().lowercase(java.util.Locale.ENGLISH)
     if (cleanQuery.isBlank()) return emptyList()
     val numericToken = cleanQuery
         .removePrefix("fn")
+        .trim()
+        .removePrefix(":")
+        .removePrefix("-")
         .trim()
         .takeIf { it.isNotBlank() && it.all { ch -> ch.isDigit() } }
 
     return families
         .filter { fam ->
-            fam.name.lowercase().contains(cleanQuery) ||
-                fam.fatherName.lowercase().contains(cleanQuery) ||
-                fam.address.lowercase().contains(cleanQuery) ||
-                fam.familyId.lowercase().contains(cleanQuery) ||
-                (numericToken != null && fam.familyId.lowercase() == numericToken)
+            fam.name.lowercase(java.util.Locale.ENGLISH).contains(cleanQuery) ||
+                fam.fatherName.lowercase(java.util.Locale.ENGLISH).contains(cleanQuery) ||
+                fam.address.lowercase(java.util.Locale.ENGLISH).contains(cleanQuery) ||
+                fam.familyId.lowercase(java.util.Locale.ENGLISH).contains(cleanQuery) ||
+                (numericToken != null && fam.familyId.lowercase(java.util.Locale.ENGLISH) == numericToken)
         }
         .sortedWith(
             compareBy<FamilyProfile>(
-                { fam -> if (fam.name.lowercase().startsWith(cleanQuery)) 0 else 1 },
+                { fam -> if (fam.name.lowercase(java.util.Locale.ENGLISH).startsWith(cleanQuery)) 0 else 1 },
                 { fam ->
-                    if (numericToken != null && fam.familyId.lowercase() == numericToken) 0 else 1
+                    if (numericToken != null && fam.familyId.lowercase(java.util.Locale.ENGLISH) == numericToken) 0 else 1
                 },
-                { fam -> fam.name.lowercase() },
+                { fam -> fam.name.lowercase(java.util.Locale.ENGLISH) },
                 { fam -> fam.familyId.toIntOrNull() ?: Int.MAX_VALUE }
             )
         )
@@ -259,7 +262,7 @@ internal fun LazyListScope.familiesCompareContent(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                                 val meta = buildList {
-                                                    if (fam.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${fam.fatherName}")
+                                                    if (fam.fatherName.isNotBlank()) add(fam.fatherName)
                                                     if (fam.address.isNotBlank()) add(fam.address)
                                                 }.joinToString(" • ")
                                                 if (meta.isNotEmpty()) {
@@ -429,7 +432,7 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
                     fontWeight = FontWeight.Bold
                 )
                 val famMeta = buildList {
-                    if (comp.family.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${comp.family.fatherName}")
+                    if (comp.family.fatherName.isNotBlank()) add(comp.family.fatherName)
                     if (comp.family.address.isNotBlank()) add(comp.family.address)
                 }.joinToString(" • ")
                 if (famMeta.isNotEmpty()) {
@@ -534,16 +537,59 @@ private fun SingleFamilySummaryCard(comp: SingleFamilyInOutComparison) {
 
             HorizontalDivider()
 
+            val displayHeadline = if (comp.usedOnlineAi) {
+                comp.headline
+            } else {
+                when {
+                    comp.inEntries.isEmpty() && comp.outEntries.isEmpty() -> lang.pick(
+                        "${comp.family.name}: No In or Out entries recorded yet",
+                        "${comp.family.name}: ابھی تک آمدن یا خرچ کا کوئی اندراج موجود نہیں",
+                        "${comp.family.name}: अभी तक आवक या जावक की कोई एंट्री दर्ज नहीं है"
+                    )
+                    comp.netBalance > 0L -> lang.pick(
+                        "${comp.family.name}: In is +${formatNeondraAmount(comp.netBalance)} higher than Out",
+                        "${comp.family.name}: آمدن خرچ سے +${formatNeondraAmount(comp.netBalance)} روپے زیادہ ہے",
+                        "${comp.family.name}: आवक जावक से +${formatNeondraAmount(comp.netBalance)} अधिक है"
+                    )
+                    comp.netBalance < 0L -> lang.pick(
+                        "${comp.family.name}: Out is ${formatNeondraAmount(-comp.netBalance)} higher than In",
+                        "${comp.family.name}: خرچ آمدن سے ${formatNeondraAmount(-comp.netBalance)} روپے زیادہ ہے",
+                        "${comp.family.name}: जावक आवक से ${formatNeondraAmount(-comp.netBalance)} अधिक है"
+                    )
+                    else -> lang.pick(
+                        "${comp.family.name}: In and Out are balanced (${formatNeondraAmount(comp.totalIn)})",
+                        "${comp.family.name}: آمدن اور خرچ برابر ہیں (${formatNeondraAmount(comp.totalIn)} روپے)",
+                        "${comp.family.name}: आवक और जावक बराबर हैं (${formatNeondraAmount(comp.totalIn)})"
+                    )
+                }
+            }
+
+            val displaySummary = if (comp.usedOnlineAi) {
+                comp.summary
+            } else if (comp.inEntries.isEmpty() && comp.outEntries.isEmpty()) {
+                lang.pick(
+                    "No offline entries are saved for ${comp.family.name} yet.",
+                    "${comp.family.name} کے لیے موبائل میں ابھی کوئی آف لائن اندراج محفوظ نہیں ہے۔",
+                    "${comp.family.name} के लिए अभी कोई ऑफ़लाइन एंट्री सेव नहीं है।"
+                )
+            } else {
+                lang.pick(
+                    "${comp.family.name} has ${comp.inEntries.size} In (received) entries totaling ${formatNeondraAmount(comp.totalIn)} and ${comp.outEntries.size} Out (given) entries totaling ${formatNeondraAmount(comp.totalOut)}, with a net balance of $netPrefix${formatNeondraAmount(comp.netBalance)}.",
+                    "${comp.family.name} کی کل ${comp.inEntries.size} آمدن (وصول) اندراجات میں ${formatNeondraAmount(comp.totalIn)} روپے اور ${comp.outEntries.size} خرچ (دیے گئے) اندراجات میں ${formatNeondraAmount(comp.totalOut)} روپے درج ہیں، اور خالص بیلنس $netPrefix${formatNeondraAmount(comp.netBalance)} روپے ہے۔",
+                    "${comp.family.name} की ${comp.inEntries.size} आवक एंट्रियों में ${formatNeondraAmount(comp.totalIn)} और ${comp.outEntries.size} जावक एंट्रियों में ${formatNeondraAmount(comp.totalOut)} दर्ज हैं, और शुद्ध बैलेंस $netPrefix${formatNeondraAmount(comp.netBalance)} है।"
+                )
+            }
+
             Text(
-                text = comp.headline,
+                text = displayHeadline,
                 style = MaterialTheme.typography.titleSmall,
-                fontFamily = if (lang == AppLanguage.URDU || comp.headline.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null,
+                fontFamily = if (lang == AppLanguage.URDU || displayHeadline.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = comp.summary,
+                text = displaySummary,
                 style = MaterialTheme.typography.bodyMedium,
-                fontFamily = if (lang == AppLanguage.URDU || comp.summary.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null
+                fontFamily = if (lang == AppLanguage.URDU || displaySummary.any { it in '\u0600'..'\u06FF' }) NotoArabicFamily else null
             )
         }
     }

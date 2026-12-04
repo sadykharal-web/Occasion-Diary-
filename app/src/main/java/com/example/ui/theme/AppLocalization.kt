@@ -131,7 +131,7 @@ val EnglishStrings = AppStrings(
     darkModeLabel = "Dark Mode • Colorful Midnight",
     lightModeLabel = "Light Mode • Colorful Festive",
     appLanguageTitle = "App Language",
-    appLanguageSubtitle = "Choose English, Urdu (اردو), or Hindi (हिन्दी)",
+    appLanguageSubtitle = "Choose English or Urdu (اردو)",
     appLockTitle = "App Lock (Optional)",
     appLockEnabledSubtitle = "Protected with PIN & Biometric lock",
     appLockDisabledSubtitle = "Off • Enable to lock app with PIN or Fingerprint",
@@ -204,7 +204,7 @@ val UrduStrings = AppStrings(
     darkModeLabel = "ڈارک موڈ • نائٹ تھیم",
     lightModeLabel = "لائٹ موڈ • برائٹ تھیم",
     appLanguageTitle = "ایپ کی زبان (Language)",
-    appLanguageSubtitle = "انگلش، اردو یا ہندی زبان منتخب کریں",
+    appLanguageSubtitle = "انگلش یا اردو زبان منتخب کریں",
     appLockTitle = "ایپ لاک (آپشنل)",
     appLockEnabledSubtitle = "پِن اور فنگرپرنٹ لاک فعال ہے",
     appLockDisabledSubtitle = "بند ہے • پِن یا فنگرپرنٹ سے ایپ محفوظ بنائیں",
@@ -359,14 +359,18 @@ object AppLanguagePreferences {
         val code = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_LANGUAGE, AppLanguage.ENGLISH.code)
-        return AppLanguage.entries.firstOrNull { it.code == code } ?: AppLanguage.ENGLISH
+        return when (code) {
+            AppLanguage.URDU.code -> AppLanguage.URDU
+            else -> AppLanguage.ENGLISH
+        }
     }
 
     fun setLanguage(context: Context, language: AppLanguage) {
+        val safeLanguage = if (language == AppLanguage.HINDI) AppLanguage.ENGLISH else language
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_LANGUAGE, language.code)
+            .putString(KEY_LANGUAGE, safeLanguage.code)
             .apply()
     }
 }

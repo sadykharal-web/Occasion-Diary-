@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.cloud.CloudSyncMappers
 import com.example.cloud.CloudSyncPreferences
 import com.example.cloud.CloudSyncRepository
+import com.example.data.NoteAttachment
 import com.example.data.NoteCategory
 import com.example.data.NoteChecklistItem
 import com.example.data.NoteColorTone
@@ -91,7 +92,8 @@ class NotesViewModel(
         isPinned: Boolean,
         isArchived: Boolean,
         colorTone: NoteColorTone,
-        category: NoteCategory
+        category: NoteCategory,
+        attachments: List<NoteAttachment> = emptyList()
     ): NoteItem? {
         val cleanTitle = title.trim()
         val cleanContent = content.trimEnd()
@@ -99,21 +101,32 @@ class NotesViewModel(
             val cleanText = item.text.trim()
             if (cleanText.isEmpty()) null else item.copy(text = cleanText)
         }
-        if (cleanTitle.isEmpty() && cleanContent.isBlank() && cleanChecklist.isEmpty()) {
+        val cleanAttachments = attachments
+            .filter { it.localPath.isNotBlank() }
+            .distinctBy { it.localPath }
+        if (cleanTitle.isEmpty() && cleanContent.isBlank() && cleanChecklist.isEmpty() && cleanAttachments.isEmpty()) {
             return null
         }
 
         val appContext = context.applicationContext
         val now = System.currentTimeMillis()
         var savedNote: NoteItem? = null
+        var removedPaths: List<String> = emptyList()
 
         NotesStorage.updateSnapshot(appContext) { current ->
             val existing = noteId?.let { id -> current.notes.firstOrNull { it.id == id } }
+            if (existing != null) {
+                val keptPaths = cleanAttachments.map { it.localPath }.toSet()
+                removedPaths = existing.attachments
+                    .map { it.localPath }
+                    .filter { it.isNotBlank() && it !in keptPaths }
+            }
             val nextNote = if (existing != null) {
                 existing.copy(
                     title = cleanTitle,
                     content = cleanContent,
                     checklist = cleanChecklist,
+                    attachments = cleanAttachments,
                     isChecklistMode = isChecklistMode,
                     isPinned = isPinned,
                     isArchived = isArchived,
@@ -127,6 +140,7 @@ class NotesViewModel(
                     title = cleanTitle,
                     content = cleanContent,
                     checklist = cleanChecklist,
+                    attachments = cleanAttachments,
                     isChecklistMode = isChecklistMode,
                     isPinned = isPinned,
                     isArchived = isArchived,
@@ -143,6 +157,9 @@ class NotesViewModel(
                 listOf(nextNote) + current.notes
             }
             current.copy(notes = nextList)
+        }
+        if (removedPaths.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(appContext, removedPaths)
         }
         syncNoteIfEnabled(appContext, savedNote)
         return savedNote

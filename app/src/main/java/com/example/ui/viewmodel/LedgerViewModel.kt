@@ -913,8 +913,12 @@ class LedgerViewModel(
     }
 
     fun setAppLanguage(context: Context, language: AppLanguage) {
-        AppLanguagePreferences.setLanguage(context, language)
-        _appLanguage.value = language
+        val safeLanguage = if (language == AppLanguage.HINDI) AppLanguage.ENGLISH else language
+        AppLanguagePreferences.setLanguage(context, safeLanguage)
+        _appLanguage.value = safeLanguage
+        _selectedSingleFamilyId.value?.let { selectedId ->
+            selectSingleFamilyForCompare(selectedId)
+        }
     }
 
     fun enableAppLockWithPin(context: Context, pin: String) {
@@ -1281,7 +1285,8 @@ class LedgerViewModel(
         val localResult = aiRepository.compareWithinSingleFamilyLocal(
             family = family,
             activities = data.activities,
-            events = data.events
+            events = data.events,
+            language = _appLanguage.value
         )
         _singleFamilyComparisonState.value = UiState.Success(localResult)
     }
@@ -1304,7 +1309,8 @@ class LedgerViewModel(
                 aiRepository.compareWithinSingleFamilyLocal(
                     family = family,
                     activities = data.activities,
-                    events = data.events
+                    events = data.events,
+                    language = _appLanguage.value
                 )
             )
         }

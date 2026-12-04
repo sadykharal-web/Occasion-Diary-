@@ -68,12 +68,24 @@ object TrashStorage {
     }
 
     fun loadValidItems(context: Context, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val expiredNoteAttachments: List<String>
+        val result: List<TrashedItem>
         synchronized(lock) {
-            return loadValidItemsLocked(context, nowMillis).also { _itemsFlow.value = it }
+            val collected = mutableListOf<String>()
+            result = loadValidItemsLocked(context, nowMillis, collected).also { _itemsFlow.value = it }
+            expiredNoteAttachments = collected
         }
+        if (expiredNoteAttachments.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(context, expiredNoteAttachments)
+        }
+        return result
     }
 
-    private fun loadValidItemsLocked(context: Context, nowMillis: Long): List<TrashedItem> {
+    private fun loadValidItemsLocked(
+        context: Context,
+        nowMillis: Long,
+        expiredNoteAttachmentPaths: MutableList<String>? = null
+    ): List<TrashedItem> {
         val file = File(context.applicationContext.filesDir, FILE_NAME)
         if (!file.exists()) return emptyList()
         val raw = runCatching { file.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
@@ -88,19 +100,30 @@ object TrashStorage {
                     DuesStorage.deleteReceiptFile(tx.receiptPath)
                 }
             }
+            expired.flatMap { it.notes }.flatMap { it.attachments }.forEach { att ->
+                if (att.localPath.isNotBlank()) {
+                    expiredNoteAttachmentPaths?.add(att.localPath)
+                }
+            }
             saveAllItemsLocked(context, parsed)
         }
         return parsed
     }
 
     fun addItem(context: Context, item: TrashedItem, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val expiredNoteAttachments = mutableListOf<String>()
+        val result: List<TrashedItem>
         synchronized(lock) {
-            val current = loadValidItemsLocked(context, nowMillis).toMutableList()
+            val current = loadValidItemsLocked(context, nowMillis, expiredNoteAttachments).toMutableList()
             current.add(0, item)
             saveAllItemsLocked(context, current)
             _itemsFlow.value = current
-            return current
+            result = current
         }
+        if (expiredNoteAttachments.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(context, expiredNoteAttachments)
+        }
+        return result
     }
 
     fun removeItem(
@@ -109,10 +132,12 @@ object TrashStorage {
         nowMillis: Long = System.currentTimeMillis(),
         deleteReceipts: Boolean = true
     ): List<TrashedItem> {
+        val noteAttachmentPathsToCleanup = mutableListOf<String>()
+        val updated: List<TrashedItem>
         synchronized(lock) {
-            val current = loadValidItemsLocked(context, nowMillis)
+            val current = loadValidItemsLocked(context, nowMillis, noteAttachmentPathsToCleanup)
             val removed = current.filter { it.trashId == trashId }
-            val updated = current.filterNot { it.trashId == trashId }
+            updated = current.filterNot { it.trashId == trashId }
             saveAllItemsLocked(context, updated)
             _itemsFlow.value = updated
             if (deleteReceipts) {
@@ -121,17 +146,31 @@ object TrashStorage {
                         DuesStorage.deleteReceiptFile(tx.receiptPath)
                     }
                 }
+                removed.flatMap { it.notes }.flatMap { it.attachments }.forEach { att ->
+                    if (att.localPath.isNotBlank()) {
+                        noteAttachmentPathsToCleanup.add(att.localPath)
+                    }
+                }
             }
-            return updated
         }
+        if (noteAttachmentPathsToCleanup.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(context, noteAttachmentPathsToCleanup)
+        }
+        return updated
     }
 
     fun clearAll(context: Context, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {
+        val noteAttachmentPathsToCleanup = mutableListOf<String>()
         synchronized(lock) {
-            val current = loadValidItemsLocked(context, nowMillis)
+            val current = loadValidItemsLocked(context, nowMillis, noteAttachmentPathsToCleanup)
             current.flatMap { it.dueTransactions }.forEach { tx ->
                 if (tx.receiptPath.isNotBlank()) {
                     DuesStorage.deleteReceiptFile(tx.receiptPath)
+                }
+            }
+            current.flatMap { it.notes }.flatMap { it.attachments }.forEach { att ->
+                if (att.localPath.isNotBlank()) {
+                    noteAttachmentPathsToCleanup.add(att.localPath)
                 }
             }
             val file = File(context.applicationContext.filesDir, FILE_NAME)
@@ -139,8 +178,11 @@ object TrashStorage {
                 runCatching { file.delete() }
             }
             _itemsFlow.value = emptyList()
-            return emptyList()
         }
+        if (noteAttachmentPathsToCleanup.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(context, noteAttachmentPathsToCleanup)
+        }
+        return emptyList()
     }
 
     fun filterNonExpired(items: List<TrashedItem>, nowMillis: Long = System.currentTimeMillis()): List<TrashedItem> {

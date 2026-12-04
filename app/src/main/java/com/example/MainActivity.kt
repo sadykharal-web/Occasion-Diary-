@@ -118,9 +118,9 @@ private enum class TopTab(
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector
 ) {
+    NOTES(ROUTE_NOTES, R.string.nav_notes, Icons.Rounded.StickyNote2, Icons.Outlined.StickyNote2),
     DUES(ROUTE_DUES, R.string.nav_dues, Icons.Rounded.ReceiptLong, Icons.Outlined.ReceiptLong),
     EVENTS(ROUTE_FAMILIES, R.string.nav_events, Icons.Rounded.EventNote, Icons.Outlined.EventNote),
-    NOTES(ROUTE_NOTES, R.string.nav_notes, Icons.Rounded.StickyNote2, Icons.Outlined.StickyNote2),
     WORLD(ROUTE_WORLD, R.string.nav_world, Icons.Rounded.Public, Icons.Outlined.Public),
     REMINDERS(ROUTE_REMINDERS, R.string.nav_reminders, Icons.Rounded.Notifications, Icons.Outlined.Notifications)
 }
@@ -475,7 +475,7 @@ fun OccasionDiaryAppShell(
 
                 NavHost(
                     navController = navController,
-                    startDestination = ROUTE_DUES,
+                    startDestination = ROUTE_NOTES,
                     modifier = Modifier.weight(1f)
                 ) {
                     composable(ROUTE_FAMILIES) {
@@ -579,7 +579,7 @@ fun OccasionDiaryAppShell(
                             onShowArchivedChange = notesViewModel::setShowArchived,
                             onToggleGridView = notesViewModel::toggleGridView,
                             onSortOrderChange = notesViewModel::setSortOrder,
-                            onSaveNote = { noteId, title, content, checklist, isChecklistMode, isPinned, isArchived, colorTone, category ->
+                            onSaveNote = { noteId, title, content, checklist, isChecklistMode, isPinned, isArchived, colorTone, category, attachments ->
                                 notesViewModel.saveNote(
                                     context = context,
                                     noteId = noteId,
@@ -590,7 +590,8 @@ fun OccasionDiaryAppShell(
                                     isPinned = isPinned,
                                     isArchived = isArchived,
                                     colorTone = colorTone,
-                                    category = category
+                                    category = category,
+                                    attachments = attachments
                                 )
                             },
                             onTogglePin = { id -> notesViewModel.togglePin(context, id) },

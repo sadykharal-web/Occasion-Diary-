@@ -21,6 +21,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -193,7 +194,8 @@ object WorldOfflineStorage {
                     extractHtmlAssetUrls(fallbackDomHtml, baseUrl).forEach { initialQueue.add(it) }
                 }
 
-                val visitedUrls = ConcurrentHashMap.newKeySet<String>()
+                val visitedUrls: MutableSet<String> =
+                    Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
                 urlToAsset.keys.forEach { visitedUrls.add(it) }
 
                 val semaphore = Semaphore(6)
@@ -204,7 +206,8 @@ object WorldOfflineStorage {
                     if (currentWave.isEmpty() || fileCount.get() >= MAX_BUNDLE_FILES || totalBytes.get() >= MAX_BUNDLE_BYTES) {
                         break
                     }
-                    val nextWave = ConcurrentHashMap.newKeySet<String>()
+                    val nextWave: MutableSet<String> =
+                        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
                     coroutineScope {
                         currentWave.map { assetUrl ->
@@ -337,8 +340,13 @@ object WorldOfflineStorage {
             if (entryUrl.isNotBlank()) {
                 val entryAsset = LocalBundleAsset(ENTRY_FILE_NAME, "text/html")
                 val cleanEntry = entryUrl.substringBefore('#')
-                exactMap.putIfAbsent(cleanEntry, entryAsset)
-                noQueryMap.putIfAbsent(cleanEntry.substringBefore('?'), entryAsset)
+                if (!exactMap.containsKey(cleanEntry)) {
+                    exactMap[cleanEntry] = entryAsset
+                }
+                val noQueryEntry = cleanEntry.substringBefore('?')
+                if (!noQueryMap.containsKey(noQueryEntry)) {
+                    noQueryMap[noQueryEntry] = entryAsset
+                }
             }
 
             OfflineBundleLookup(

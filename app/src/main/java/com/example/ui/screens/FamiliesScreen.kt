@@ -1126,7 +1126,7 @@ internal fun FamilyDirectoryCard(
                         )
                         if (family.fatherName.isNotBlank()) {
                             Text(
-                                text = "${strings.fatherPrefix} ${family.fatherName}",
+                                text = family.fatherName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -1507,7 +1507,7 @@ internal fun FamilyEntriesBottomSheet(
                             fontWeight = FontWeight.Bold
                         )
                         val meta = buildList {
-                            if (family.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${family.fatherName}")
+                            if (family.fatherName.isNotBlank()) add(family.fatherName)
                             if (family.address.isNotBlank()) add(family.address)
                         }.joinToString(" • ")
                         if (meta.isNotEmpty()) {

@@ -3,4 +3,11 @@
     <cache-path
         name="shared_pdfs"
         path="pdfs/" />
+    <files-path
+        name="note_attachments"
+        path="note_attachments/" />
+    <files-path
+        name="dues_receipts"
+        path="dues_receipts/" />
 </paths>
+

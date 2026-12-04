@@ -229,6 +229,8 @@ class WorldWebViewHolder {
             }
             settings.apply {
                 javaScriptEnabled = true
+                javaScriptCanOpenWindowsAutomatically = true
+                setSupportMultipleWindows(false)
                 domStorageEnabled = true
                 databaseEnabled = false
                 setGeolocationEnabled(false)
@@ -242,11 +244,27 @@ class WorldWebViewHolder {
                 cacheMode = WebSettings.LOAD_DEFAULT
                 allowFileAccess = false
                 allowContentAccess = true
+                runCatching {
+                    val ua = userAgentString.orEmpty()
+                    if (ua.contains("; wv")) {
+                        userAgentString = ua.replace("; wv)", ")").replace("; wv;", ";")
+                    }
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                     offscreenPreRaster = false
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     safeBrowsingEnabled = false
+                }
+            }
+            setDownloadListener { url, _, _, _, _ ->
+                if (!url.isNullOrBlank()) {
+                    runCatching {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        context.startActivity(intent)
+                    }
                 }
             }
             runCatching {
@@ -292,18 +310,46 @@ class WorldWebViewHolder {
                     )
                 }
 
+                private fun handleUrlOverride(view: WebView?, targetUri: Uri?): Boolean {
+                    val target = targetUri?.toString()?.trim().orEmpty()
+                    if (target.isEmpty()) return false
+                    val scheme = targetUri?.scheme?.lowercase().orEmpty()
+                    if (scheme == "http" || scheme == "https" || scheme == "about" ||
+                        scheme == "javascript" || scheme == "data" || scheme == "blob"
+                    ) {
+                        return false
+                    }
+                    if (scheme == "intent") {
+                        runCatching {
+                            val parsedIntent = Intent.parseUri(target, Intent.URI_INTENT_SCHEME)
+                            if (parsedIntent.resolveActivity(context.packageManager) != null) {
+                                context.startActivity(parsedIntent)
+                                return true
+                            }
+                            val fallbackUrl = parsedIntent.getStringExtra("browser_fallback_url")
+                            if (!fallbackUrl.isNullOrBlank()) {
+                                view?.loadUrl(fallbackUrl)
+                                return true
+                            }
+                        }
+                        return true
+                    }
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_VIEW, targetUri))
+                    }
+                    return true
+                }
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
-                ): Boolean {
-                    val target = request?.url?.toString().orEmpty()
-                    if (target.startsWith("http://") || target.startsWith("https://")) {
-                        return false
-                    }
-                    runCatching {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, request?.url))
-                    }
-                    return true
+                ): Boolean = handleUrlOverride(view, request?.url)
+
+                @Deprecated("Deprecated in Java")
+                @Suppress("DEPRECATION")
+                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                    val parsed = url?.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it) }.getOrNull() }
+                    return handleUrlOverride(view, parsed)
                 }
 
                 override fun onReceivedError(
@@ -312,10 +358,18 @@ class WorldWebViewHolder {
                     error: WebResourceError?
                 ) {
                     if (request?.isForMainFrame == true) {
+                        val code = error?.errorCode ?: 0
                         val desc = error?.description?.toString().orEmpty()
-                        // JS cookie redirects (e.g. aes.js -> ?i=1) can briefly emit ERR_ABORTED
-                        // for the superseded request while loading the redirected page.
-                        if (desc.contains("ERR_ABORTED", ignoreCase = true)) {
+                        if (code == ERROR_UNSUPPORTED_SCHEME && request.url != null) {
+                            handleUrlOverride(view, request.url)
+                            return
+                        }
+                        // JS cookie redirects (e.g. aes.js -> ?i=1) or superseded navigations can briefly
+                        // emit ERR_ABORTED (-3) while loading the target page.
+                        if (code == -3 ||
+                            desc.contains("ERR_ABORTED", ignoreCase = true) ||
+                            desc.contains("ERR_CACHE_MISS", ignoreCase = true)
+                        ) {
                             return
                         }
                         activeCallbacks?.onMainFrameError(desc)
@@ -473,12 +527,25 @@ fun WorldScreen(
     }
 
     BackHandler(
-        enabled = isFullScreen || activeOfflineItem != null || showSavedLibrary || (canGoBack && !rendererCrashed)
+        enabled = isFullScreen || activeOfflineItem != null || showSavedLibrary ||
+            (hasError && !rendererCrashed) || (canGoBack && !rendererCrashed)
     ) {
         when {
             isFullScreen -> onToggleFullScreen(false)
             activeOfflineItem != null -> activeOfflineItemId = null
             showSavedLibrary -> showSavedLibrary = false
+            hasError -> {
+                hasError = false
+                serverErrorCode = null
+                errorMessage = null
+                val active = webViewHolder.webView?.takeUnless { disposedWebViews.contains(it) }
+                if (active != null && active.canGoBack()) {
+                    active.goBack()
+                } else {
+                    pendingLoadUrl = WORLD_WEBSITE_URL
+                    active?.loadUrl(WORLD_WEBSITE_URL)
+                }
+            }
             else -> webViewHolder.webView?.goBack()
         }
     }
@@ -636,7 +703,12 @@ fun WorldScreen(
                                 }
                             }
                             IconButton(
-                                onClick = { webViewHolder.webView?.goBack() },
+                                onClick = {
+                                    hasError = false
+                                    serverErrorCode = null
+                                    errorMessage = null
+                                    webViewHolder.webView?.goBack()
+                                },
                                 enabled = canGoBack && !rendererCrashed,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
@@ -814,7 +886,7 @@ fun WorldScreen(
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            if (!rendererCrashed && !hasError) {
+            if (!rendererCrashed) {
                 key(webViewGeneration) {
                     AndroidView(
                         modifier = Modifier
@@ -878,7 +950,11 @@ fun WorldScreen(
                                     pendingAutoRetry = false
                                     serverErrorCode = null
                                     hasError = true
-                                    errorMessage = null
+                                    errorMessage = if (isNetworkAvailable(context)) {
+                                        description.takeIf { it.isNotBlank() }
+                                    } else {
+                                        null
+                                    }
                                 }
 
                                 override fun onMainFrameHttpError(statusCode: Int) {
@@ -981,6 +1057,7 @@ fun WorldScreen(
             }
 
             if (hasError) {
+                val online = isNetworkAvailable(context)
                 Surface(
                     color = MaterialTheme.colorScheme.background,
                     modifier = Modifier
@@ -995,7 +1072,7 @@ fun WorldScreen(
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.WifiOff,
@@ -1004,52 +1081,99 @@ fun WorldScreen(
                                 modifier = Modifier.size(48.dp)
                             )
                             Text(
-                                text = if (serverErrorCode != null) {
-                                    "Server is temporarily unavailable. Please tap Retry."
-                                } else {
-                                    "you are currently offline"
+                                text = when {
+                                    serverErrorCode != null -> lang.pick(
+                                        "Server is temporarily unavailable. Please tap Retry.",
+                                        "سرور عارضی طور پر دستیاب نہیں۔ براہ کرم دوبارہ کوشش کریں۔",
+                                        "सर्वर अस्थायी रूप से उपलब्ध नहीं है। कृपया पुनः प्रयास करें।"
+                                    )
+                                    online && !errorMessage.isNullOrBlank() -> lang.pick(
+                                        "Could not open this page.",
+                                        "یہ صفحہ نہیں کھل سکا۔",
+                                        "यह पेज नहीं खुल सका।"
+                                    )
+                                    else -> lang.pick(
+                                        "You are currently offline",
+                                        "آپ فی الحال آف لائن ہیں",
+                                        "आप अभी ऑफ़लाइन हैं"
+                                    )
                                 },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
-                            Button(
-                                onClick = {
-                                    autoRetryAttempts = 0
-                                    if (!isNetworkAvailable(context)) {
-                                        serverErrorCode = null
-                                        hasError = true
-                                        errorMessage = null
-                                        return@Button
-                                    }
-                                    serverErrorCode = null
-                                    hasError = false
-                                    errorMessage = null
-                                    val active = webViewHolder.webView
-                                        ?.takeUnless { disposedWebViews.contains(it) }
-                                    if (rendererCrashed || active == null) {
-                                        rendererCrashed = false
-                                        crashRecoveryAttempts = 0
-                                        pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
-                                        webViewHolder.invalidateForRetry()
-                                        webViewGeneration++
-                                    } else {
-                                        active.clearCache(false)
-                                        active.loadUrl(currentUrl.ifBlank { WORLD_WEBSITE_URL })
-                                    }
-                                },
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("world_retry_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
+                            if (online && !errorMessage.isNullOrBlank()) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(lang.pick("Retry", "دوبارہ کوشش", "पुनः प्रयास"))
+                            }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (canGoBack && !rendererCrashed) {
+                                    Button(
+                                        onClick = {
+                                            hasError = false
+                                            serverErrorCode = null
+                                            errorMessage = null
+                                            webViewHolder.webView?.goBack()
+                                        },
+                                        shape = RoundedCornerShape(14.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("world_error_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(lang.pick("Back", "واپس", "वापस"))
+                                    }
+                                }
+                                Button(
+                                    onClick = {
+                                        autoRetryAttempts = 0
+                                        if (!isNetworkAvailable(context)) {
+                                            serverErrorCode = null
+                                            hasError = true
+                                            errorMessage = null
+                                            return@Button
+                                        }
+                                        serverErrorCode = null
+                                        hasError = false
+                                        errorMessage = null
+                                        val active = webViewHolder.webView
+                                            ?.takeUnless { disposedWebViews.contains(it) }
+                                        if (rendererCrashed || active == null) {
+                                            rendererCrashed = false
+                                            crashRecoveryAttempts = 0
+                                            pendingLoadUrl = currentUrl.ifBlank { WORLD_WEBSITE_URL }
+                                            webViewHolder.invalidateForRetry()
+                                            webViewGeneration++
+                                        } else {
+                                            active.clearCache(false)
+                                            active.loadUrl(currentUrl.ifBlank { WORLD_WEBSITE_URL })
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("world_retry_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(lang.pick("Retry", "دوبارہ کوشش", "पुनः प्रयास"))
+                                }
                             }
                         }
                     }

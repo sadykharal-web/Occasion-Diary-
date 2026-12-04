@@ -1,7 +1,15 @@
 package com.example.ui.screens
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.graphics.BitmapFactory
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,6 +49,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,16 +64,20 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -75,20 +89,27 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.FileProvider
+import com.example.data.NoteAttachment
+import com.example.data.NoteAttachmentType
 import com.example.data.NoteCategory
 import com.example.data.NoteChecklistItem
 import com.example.data.NoteColorTone
 import com.example.data.NoteItem
+import com.example.data.NotesStorage
 import com.example.drive.PdfReportGenerator
 import com.example.ui.components.formatDisplayDateTimeShort
 import com.example.ui.components.rememberVoiceInputLauncher
+import com.example.ui.icons.rounded.AddAPhoto
 import com.example.ui.icons.rounded.Archive
 import com.example.ui.icons.rounded.ArrowDownward
 import com.example.ui.icons.rounded.ArrowUpward
+import com.example.ui.icons.rounded.AttachFile
 import com.example.ui.icons.rounded.Checklist
 import com.example.ui.icons.rounded.ContentCopy
 import com.example.ui.icons.rounded.Description
 import com.example.ui.icons.rounded.Mic
+import com.example.ui.icons.rounded.OpenInNew
 import com.example.ui.icons.rounded.Palette
 import com.example.ui.icons.rounded.PictureAsPdf
 import com.example.ui.icons.rounded.PushPin
@@ -96,6 +117,10 @@ import com.example.ui.icons.rounded.Unarchive
 import com.example.ui.theme.LocalAppDarkTheme
 import com.example.ui.theme.LocalAppLanguage
 import com.example.ui.theme.LocalAppStrings
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -112,13 +137,15 @@ fun NoteEditorDialog(
         isPinned: Boolean,
         isArchived: Boolean,
         colorTone: NoteColorTone,
-        category: NoteCategory
+        category: NoteCategory,
+        attachments: List<NoteAttachment>
     ) -> Unit,
     onDuplicate: ((String) -> Unit)? = null,
     onDelete: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val isDark = LocalAppDarkTheme.current
     val lang = LocalAppLanguage.current
     val strings = LocalAppStrings.current
@@ -130,6 +157,13 @@ fun NoteEditorDialog(
             addAll(initialNote?.checklist ?: emptyList())
         }
     }
+    val attachmentItems = remember(initialNote) {
+        mutableStateListOf<NoteAttachment>().apply {
+            addAll(initialNote?.attachments ?: emptyList())
+        }
+    }
+    val draftCreatedAttachmentPaths = remember(initialNote) { mutableListOf<String>() }
+    var previewingImageAttachment by remember { mutableStateOf<NoteAttachment?>(null) }
     var newChecklistInput by remember { mutableStateOf("") }
     var showChecklistSection by remember(initialNote, startInChecklistMode) {
         mutableStateOf(
@@ -142,6 +176,66 @@ fun NoteEditorDialog(
     var category by remember(initialNote) { mutableStateOf(initialNote?.category ?: NoteCategory.PERSONAL) }
     var showColorBar by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+
+    val dismissWithCleanup: () -> Unit = {
+        if (draftCreatedAttachmentPaths.isNotEmpty()) {
+            NotesStorage.cleanupOrphanedAttachments(context.applicationContext, draftCreatedAttachmentPaths)
+            draftCreatedAttachmentPaths.clear()
+        }
+        onDismiss()
+    }
+
+    val pickPictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    NotesStorage.saveImageAttachment(context.applicationContext, uri)
+                }
+                if (saved != null) {
+                    attachmentItems.add(saved)
+                    draftCreatedAttachmentPaths.add(saved.localPath)
+                } else {
+                    Toast.makeText(
+                        context,
+                        lang.pick(
+                            "Could not attach picture.",
+                            "تصویر منسلک نہیں ہو سکی۔",
+                            "फ़ोटो नहीं जुड़ सकी।"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val pickFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    NotesStorage.saveFileAttachment(context.applicationContext, uri)
+                }
+                if (saved != null) {
+                    attachmentItems.add(saved)
+                    draftCreatedAttachmentPaths.add(saved.localPath)
+                } else {
+                    Toast.makeText(
+                        context,
+                        lang.pick(
+                            "Could not attach file.",
+                            "فائل شامل نہیں ہو سکی۔",
+                            "फ़ाइल नहीं जुड़ सकी।"
+                        ),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
 
     val voiceTitleLauncher = rememberVoiceInputLauncher(
         prompt = lang.pick("Speak note title", "نوٹ کا عنوان بولیں", "नोट का शीर्षक बोलें")
@@ -195,6 +289,7 @@ fun NoteEditorDialog(
                 val clean = item.text.trim()
                 if (clean.isEmpty()) null else item.copy(text = clean)
             },
+            attachments = attachmentItems.toList(),
             isChecklistMode = showChecklistSection,
             isPinned = isPinned,
             isArchived = isArchived,
@@ -205,8 +300,15 @@ fun NoteEditorDialog(
         )
     }
 
+    previewingImageAttachment?.let { att ->
+        NoteAttachmentImageViewerDialog(
+            attachment = att,
+            onDismiss = { previewingImageAttachment = null }
+        )
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = dismissWithCleanup,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Scaffold(
@@ -217,7 +319,7 @@ fun NoteEditorDialog(
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = cardBg),
                     navigationIcon = {
                         IconButton(
-                            onClick = onDismiss,
+                            onClick = dismissWithCleanup,
                             modifier = Modifier.testTag("note_editor_back_button")
                         ) {
                             Icon(
@@ -350,7 +452,7 @@ fun NoteEditorDialog(
                                         onClick = {
                                             showMoreMenu = false
                                             onDuplicate(initialNote.id)
-                                            onDismiss()
+                                            dismissWithCleanup()
                                         }
                                     )
                                 }
@@ -372,7 +474,7 @@ fun NoteEditorDialog(
                                         onClick = {
                                             showMoreMenu = false
                                             onDelete(initialNote.id)
-                                            onDismiss()
+                                            dismissWithCleanup()
                                         }
                                     )
                                 }
@@ -383,14 +485,15 @@ fun NoteEditorDialog(
                                 addChecklistItemFromInput()
                                 val hasAny = title.trim().isNotEmpty() ||
                                     content.trim().isNotEmpty() ||
-                                    checklistItems.any { it.text.trim().isNotEmpty() }
+                                    checklistItems.any { it.text.trim().isNotEmpty() } ||
+                                    attachmentItems.isNotEmpty()
                                 if (!hasAny) {
                                     Toast.makeText(
                                         context,
                                         lang.pick(
-                                            "Enter a title, note text, or checklist item first.",
-                                            "پہلے عنوان، متن یا چیک لسٹ آئٹم لکھیں۔",
-                                            "कृपया पहले शीर्षक, नोट या चेकलिस्ट आइटम लिखें।"
+                                            "Enter a title, note text, checklist item, or attachment first.",
+                                            "پہلے عنوان، متن، چیک لسٹ آئٹم یا فائل/تصویر شامل کریں۔",
+                                            "कृपया पहले शीर्षक, नोट, चेकलिस्ट या फ़ाइल/फ़ोटो जोड़ें।"
                                         ),
                                         Toast.LENGTH_SHORT
                                     ).show()
@@ -403,7 +506,8 @@ fun NoteEditorDialog(
                                         isPinned,
                                         isArchived,
                                         colorTone,
-                                        category
+                                        category,
+                                        attachmentItems.toList()
                                     )
                                 }
                             },
@@ -616,6 +720,226 @@ fun NoteEditorDialog(
                             .testTag("note_content_input")
                     )
 
+                    // Attach Picture & Add File actions + Attachment previews
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FilledTonalButton(
+                            onClick = {
+                                pickPictureLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("note_editor_attach_picture_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AddAPhoto,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = lang.pick(
+                                    en = "Attach Picture",
+                                    ur = "تصویر شامل کریں",
+                                    hi = "फ़ोटो जोड़ें"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        FilledTonalButton(
+                            onClick = { pickFileLauncher.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("note_editor_add_file_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AttachFile,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = lang.pick(
+                                    en = "Add File",
+                                    ur = "فائل شامل کریں",
+                                    hi = "फ़ाइल जोड़ें"
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+
+                    if (attachmentItems.isNotEmpty()) {
+                        val images = attachmentItems.filter { it.type == NoteAttachmentType.IMAGE }
+                        val files = attachmentItems.filter { it.type == NoteAttachmentType.FILE }
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = if (isDark) 0.5f else 0.72f),
+                            border = BorderStroke(1.dp, colorTone.cardBorder(isDark)),
+                            shape = RoundedCornerShape(18.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = lang.pick(
+                                        "Attachments (${attachmentItems.size})",
+                                        "منسلک فائلیں (${attachmentItems.size})",
+                                        "अटैचमेंट (${attachmentItems.size})"
+                                    ),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                if (images.isNotEmpty()) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        images.forEach { img ->
+                                            val thumbBitmap = remember(img.localPath) {
+                                                if (img.localPath.isNotBlank() && File(img.localPath).exists()) {
+                                                    runCatching {
+                                                        val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                                                        BitmapFactory.decodeFile(img.localPath, opts)?.asImageBitmap()
+                                                    }.getOrNull()
+                                                } else null
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(92.dp)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                                    .clickable { previewingImageAttachment = img }
+                                            ) {
+                                                if (thumbBitmap != null) {
+                                                    Image(
+                                                        bitmap = thumbBitmap,
+                                                        contentDescription = img.name,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize()
+                                                    )
+                                                } else {
+                                                    Box(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.AddAPhoto,
+                                                            contentDescription = img.name,
+                                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { attachmentItems.remove(img) },
+                                                    modifier = Modifier
+                                                        .align(Alignment.TopEnd)
+                                                        .size(48.dp)
+                                                        .testTag("note_remove_attachment_${img.id}")
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(24.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color.Black.copy(alpha = 0.65f)),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = strings.deleteLabel,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(15.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                files.forEach { fileAtt ->
+                                    val isPdf = fileAtt.mimeType.contains("pdf", ignoreCase = true) ||
+                                        fileAtt.name.endsWith(".pdf", ignoreCase = true)
+                                    Surface(
+                                        onClick = { openNoteAttachmentFile(context, fileAtt, lang) },
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f),
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isPdf) Icons.Rounded.PictureAsPdf else Icons.Rounded.Description,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = fileAtt.name.ifBlank { "File" },
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "${NotesStorage.formatFileSize(fileAtt.sizeBytes)} • ${
+                                                        lang.pick("Tap to open", "کھولنے کے لیے ٹیپ کریں", "खोलने के लिए टैप करें")
+                                                    }",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Icon(
+                                                imageVector = Icons.Rounded.OpenInNew,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            IconButton(
+                                                onClick = { attachmentItems.remove(fileAtt) },
+                                                modifier = Modifier.testTag("note_remove_attachment_${fileAtt.id}")
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = strings.deleteLabel,
+                                                    tint = MaterialTheme.colorScheme.error,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Interactive Checklist Builder
                     if (showChecklistSection) {
                         Surface(
@@ -799,6 +1123,124 @@ fun NoteEditorDialog(
                     }
 
                     Spacer(modifier = Modifier.height(24.dp))
+                }
+            }
+        }
+    }
+}
+
+internal fun openNoteAttachmentFile(
+    context: Context,
+    attachment: NoteAttachment,
+    lang: com.example.ui.theme.AppLanguage
+) {
+    val file = File(attachment.localPath)
+    if (!file.exists()) {
+        Toast.makeText(
+            context,
+            lang.pick("File not found on device.", "فائل ڈیوائس پر موجود نہیں ہے۔", "फ़ाइल डिवाइस पर नहीं मिली।"),
+            Toast.LENGTH_SHORT
+        ).show()
+        return
+    }
+    runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val mime = attachment.mimeType.ifBlank { NotesStorage.guessMimeTypeFromName(attachment.name) }
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(viewIntent)
+        } catch (_: ActivityNotFoundException) {
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mime
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(
+                    shareIntent,
+                    lang.pick("Open or Share File", "فائل کھولیں یا شیئر کریں", "फ़ाइल खोलें या शेयर करें")
+                )
+            )
+        }
+    }.onFailure {
+        Toast.makeText(
+            context,
+            lang.pick("Unable to open file.", "فائل کھولی نہیں جا سکی۔", "फ़ाइल नहीं खुल सकी।"),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
+
+@Composable
+internal fun NoteAttachmentImageViewerDialog(
+    attachment: NoteAttachment,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lang = LocalAppLanguage.current
+    val fullBitmap = remember(attachment.localPath) {
+        runCatching { BitmapFactory.decodeFile(attachment.localPath)?.asImageBitmap() }.getOrNull()
+    }
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(
+            color = Color.Black.copy(alpha = 0.94f),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(16.dp)
+            ) {
+                if (fullBitmap != null) {
+                    Image(
+                        bitmap = fullBitmap,
+                        contentDescription = attachment.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .align(Alignment.Center)
+                    )
+                } else {
+                    Text(
+                        text = lang.pick("Picture not found", "تصویر دستیاب نہیں ہے", "फ़ोटो नहीं मिली"),
+                        color = Color.White,
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
+                Row(
+                    modifier = Modifier.align(Alignment.TopEnd),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(
+                        onClick = { openNoteAttachmentFile(context, attachment, lang) },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = lang.pick("Share", "شیئر", "शेयर"),
+                            tint = Color.White
+                        )
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = lang.pick("Close", "بند کریں", "बंद करें"),
+                            tint = Color.White
+                        )
+                    }
                 }
             }
         }

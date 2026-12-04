@@ -345,7 +345,8 @@ class AiAssistantRepository {
     fun compareWithinSingleFamilyLocal(
         family: FamilyProfile,
         activities: List<ActivityRecord>,
-        events: List<EventEntry>
+        events: List<EventEntry>,
+        language: com.example.ui.theme.AppLanguage = com.example.ui.theme.AppLanguage.ENGLISH
     ): SingleFamilyInOutComparison {
         val fmt = NumberFormat.getNumberInstance(Locale.US)
         val famActs = activitiesForFamily(family, activities).sortedByDescending { it.eventDateMillis }
@@ -376,16 +377,41 @@ class AiAssistantRepository {
             .sortedByDescending { it.totalIn + it.totalOut }
 
         val headline = when {
-            famActs.isEmpty() -> "${family.name}: ابھی تک آمدن یا خرچ کا کوئی اندراج موجود نہیں"
-            netBalance > 0L -> "${family.name}: آمدن خرچ سے +${fmt.format(netBalance)} روپے زیادہ ہے"
-            netBalance < 0L -> "${family.name}: خرچ آمدن سے ${fmt.format(-netBalance)} روپے زیادہ ہے"
-            else -> "${family.name}: آمدن اور خرچ برابر ہیں (${fmt.format(totalIn)} روپے)"
+            famActs.isEmpty() -> language.pick(
+                "${family.name}: No In or Out entries recorded yet",
+                "${family.name}: ابھی تک آمدن یا خرچ کا کوئی اندراج موجود نہیں",
+                "${family.name}: अभी तक आवक या जावक की कोई एंट्री दर्ज नहीं है"
+            )
+            netBalance > 0L -> language.pick(
+                "${family.name}: In is +${fmt.format(netBalance)} higher than Out",
+                "${family.name}: آمدن خرچ سے +${fmt.format(netBalance)} روپے زیادہ ہے",
+                "${family.name}: आवक जावक से +${fmt.format(netBalance)} अधिक है"
+            )
+            netBalance < 0L -> language.pick(
+                "${family.name}: Out is ${fmt.format(-netBalance)} higher than In",
+                "${family.name}: خرچ آمدن سے ${fmt.format(-netBalance)} روپے زیادہ ہے",
+                "${family.name}: जावक आवक से ${fmt.format(-netBalance)} अधिक है"
+            )
+            else -> language.pick(
+                "${family.name}: In and Out are balanced (${fmt.format(totalIn)})",
+                "${family.name}: آمدن اور خرچ برابر ہیں (${fmt.format(totalIn)} روپے)",
+                "${family.name}: आवक और जावक बराबर हैं (${fmt.format(totalIn)})"
+            )
         }
 
         val summary = if (famActs.isEmpty()) {
-            "${family.name} کے لیے موبائل میں ابھی کوئی آف لائن اندراج محفوظ نہیں ہے۔"
+            language.pick(
+                "No offline entries are saved for ${family.name} yet.",
+                "${family.name} کے لیے موبائل میں ابھی کوئی آف لائن اندراج محفوظ نہیں ہے۔",
+                "${family.name} के लिए अभी कोई ऑफ़लाइन एंट्री सेव नहीं है।"
+            )
         } else {
-            "${family.name} کی کل ${inEntries.size} آمدن (وصول) اندراجات میں ${fmt.format(totalIn)} روپے اور ${outEntries.size} خرچ (دیے گئے) اندراجات میں ${fmt.format(totalOut)} روپے درج ہیں، اور خالص بیلنس ${if (netBalance >= 0) "+" else ""}${fmt.format(netBalance)} روپے ہے۔"
+            val netSign = if (netBalance >= 0) "+" else ""
+            language.pick(
+                "${family.name} has ${inEntries.size} In (received) entries totaling ${fmt.format(totalIn)} and ${outEntries.size} Out (given) entries totaling ${fmt.format(totalOut)}, with a net balance of $netSign${fmt.format(netBalance)}.",
+                "${family.name} کی کل ${inEntries.size} آمدن (وصول) اندراجات میں ${fmt.format(totalIn)} روپے اور ${outEntries.size} خرچ (دیے گئے) اندراجات میں ${fmt.format(totalOut)} روپے درج ہیں، اور خالص بیلنس $netSign${fmt.format(netBalance)} روپے ہے۔",
+                "${family.name} की ${inEntries.size} आवक एंट्रियों में ${fmt.format(totalIn)} और ${outEntries.size} जावक एंट्रियों में ${fmt.format(totalOut)} दर्ज हैं, और शुद्ध बैलेंस $netSign${fmt.format(netBalance)} है।"
+            )
         }
 
         val insights = emptyList<String>()

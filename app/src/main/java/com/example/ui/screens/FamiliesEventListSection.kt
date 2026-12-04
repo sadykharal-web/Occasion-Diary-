@@ -575,7 +575,7 @@ internal fun EventEntriesBottomSheet(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                             val meta = buildList {
-                                                if (record.fatherName.isNotBlank()) add("${strings.fatherPrefix} ${record.fatherName}")
+                                                if (record.fatherName.isNotBlank()) add(record.fatherName)
                                                 if (record.address.isNotBlank()) add(record.address)
                                             }.joinToString(" • ")
                                             if (meta.isNotEmpty()) {
